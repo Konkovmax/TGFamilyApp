@@ -1,11 +1,16 @@
 services:
-  # Сам сервер списка. Наружу не открыт — к нему ходит только Caddy.
+  # Сам сервер. Наружу не открыт — к нему ходит только Caddy.
   app:
-    build: .
+    build:
+      context: .
+      args:
+        COMMIT: ${COMMIT:-dev}
     restart: unless-stopped
     env_file: .env
     volumes:
       - app_data:/data
+      # Через эту папку кнопка «Обновить с GitHub» просит сервер обновиться (см. deploy/update.sh).
+      - ./control:/control
 
   # Caddy принимает HTTPS на 443 и сам получает сертификат Let's Encrypt для DOMAIN.
   caddy:

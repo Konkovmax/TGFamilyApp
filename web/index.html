@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Покупки</title>
+<title>Семья</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root {
@@ -16,111 +16,298 @@
     --btn-text: var(--tg-theme-button-text-color, #ffffff);
     --header: var(--tg-theme-section-header-text-color, var(--tg-theme-hint-color, #6d6d72));
     --danger: var(--tg-theme-destructive-text-color, #e53935);
+    --warn: #e08a00;
+    --warn-bg: rgba(255, 159, 10, 0.16);
+    --accent-bg: rgba(36, 129, 204, 0.13);
     --sep: rgba(128, 128, 128, 0.22);
     --top-inset: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
     --bottom-inset: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 16px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    padding: calc(var(--top-inset) + 8px) 0 calc(var(--bottom-inset) + 32px);
+    padding: var(--top-inset) 0 calc(var(--bottom-inset) + 80px);
     -webkit-tap-highlight-color: transparent;
   }
-  button { font: inherit; color: inherit; }
+  button, input, select { font: inherit; color: inherit; }
   [hidden] { display: none !important; }
 
-  .top { display: flex; align-items: baseline; justify-content: space-between; padding: 6px 16px 10px; }
-  .top h1 { margin: 0; font-size: 24px; letter-spacing: -0.3px; }
-  .sync { font-size: 13px; color: var(--hint); }
+  /* Шапка и нижнее меню */
+  .hdr { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px 16px; background: var(--bg); }
+  .hdr h1 { margin: 0; font-size: 22px; letter-spacing: -0.3px; flex: 1; }
+  .sync { font-size: 12px; color: var(--hint); }
   .sync.err { color: var(--danger); }
+  .iconbtn { border: 0; background: none; font-size: 20px; width: 40px; height: 40px; border-radius: 10px; cursor: pointer; color: var(--hint); }
+  .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--card); border-top: 1px solid var(--sep); padding: 4px 4px calc(4px + var(--bottom-inset)); }
+  .nav button { flex: 1; border: 0; background: none; padding: 4px 0; cursor: pointer; color: var(--hint); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  .nav button .e { font-size: 21px; filter: grayscale(1); opacity: 0.7; }
+  .nav button.on { color: var(--btn); }
+  .nav button.on .e { filter: none; opacity: 1; }
 
+  /* Карточки, секции */
   .card { background: var(--card); border-radius: 12px; margin: 0 12px; overflow: hidden; }
-  .add { display: flex; gap: 8px; align-items: center; padding: 8px 8px 8px 14px; }
-  .add input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; padding: 8px 0; }
-  .add input::placeholder { color: var(--hint); }
-  .addbtn { flex: none; border: 0; background: var(--btn); color: var(--btn-text); border-radius: 10px; width: 40px; height: 40px; font-size: 24px; line-height: 1; cursor: pointer; }
-  .addbtn:disabled { opacity: 0.4; }
-
-  .sec { display: flex; justify-content: space-between; align-items: baseline; margin: 20px 16px 7px; }
+  .sec { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 18px 16px 6px; }
   .sec h2 { margin: 0; font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.3px; color: var(--header); }
   .linkbtn { border: 0; background: none; color: var(--link); font-size: 14px; padding: 2px 0; cursor: pointer; }
+  .linkbtn.danger { color: var(--danger); }
+  .hint { font-size: 12.5px; color: var(--hint); margin: 6px 16px 0; }
+  .empty { padding: 16px; color: var(--hint); font-size: 15px; text-align: center; }
+  .banner { margin: 0 12px 10px; padding: 10px 12px; border-radius: 12px; background: var(--accent-bg); font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  .banner span { flex: 1; }
 
-  .item { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 14px; min-height: 52px; position: relative; }
-  .item + .item::before { content: ""; position: absolute; top: 0; left: 50px; right: 0; height: 1px; background: var(--sep); }
+  /* Форма добавления */
+  .add { display: flex; gap: 8px; align-items: center; padding: 6px 6px 6px 14px; }
+  .add input[type=text] { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; padding: 8px 0; }
+  .add input::placeholder { color: var(--hint); }
+  .add select { border: 0; background: var(--bg); border-radius: 8px; padding: 6px 4px; max-width: 110px; font-size: 14px; }
+  .addbtn { flex: none; border: 0; background: var(--btn); color: var(--btn-text); border-radius: 10px; width: 40px; height: 40px; font-size: 24px; line-height: 1; cursor: pointer; }
+  .addrow2 { display: flex; gap: 12px; align-items: center; padding: 0 14px 10px; font-size: 14px; color: var(--hint); }
+  .addrow2 label { display: flex; gap: 6px; align-items: center; }
+
+  /* Строки списков */
+  .item { display: flex; align-items: center; gap: 10px; padding: 3px 0 3px 12px; min-height: 50px; position: relative; background: var(--card); }
+  .item + .item::before { content: ""; position: absolute; top: 0; left: 48px; right: 0; height: 1px; background: var(--sep); }
   .check { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--hint); background: none; padding: 0; display: grid; place-items: center; color: var(--btn-text); font-size: 14px; cursor: pointer; }
   .done .check { background: var(--btn); border-color: var(--btn); }
-  .body { flex: 1; min-width: 0; padding: 6px 0; cursor: pointer; }
+  .body { flex: 1; min-width: 0; padding: 6px 0; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .txt { word-break: break-word; }
-  .who { font-size: 12.5px; color: var(--hint); margin-top: 1px; }
+  .ru { color: var(--btn); font-size: 14.5px; margin-top: 1px; }
+  .meta { font-size: 12px; color: var(--hint); margin-top: 1px; }
+  .pend { font-size: 11px; color: var(--hint); }
   .done .txt { color: var(--hint); text-decoration: line-through; }
-  .del { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--hint); font-size: 24px; line-height: 1; cursor: pointer; }
-  .pending { opacity: 0.55; }
+  .handle { flex: none; width: 40px; align-self: stretch; display: grid; place-items: center; color: var(--hint); font-size: 18px; letter-spacing: -3px; cursor: grab; touch-action: none; }
+  .del { flex: none; width: 40px; height: 40px; border: 0; background: none; color: var(--hint); font-size: 22px; cursor: pointer; }
+  .cat.empty { display: none; }
+  body.dragging .cat.empty { display: block; }
+  body.dragging .cat.empty .card { min-height: 44px; border: 2px dashed var(--sep); background: transparent; }
+  .ghost { position: fixed; z-index: 50; pointer-events: none; opacity: 0.92; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); border-radius: 10px; }
+  .dragging-src { opacity: 0.3; }
+  .drop-before { box-shadow: inset 0 3px 0 var(--btn); }
+  .drop-after { box-shadow: inset 0 -3px 0 var(--btn); }
+  .cat.drop-into .card { box-shadow: inset 0 0 0 2px var(--btn); }
+  body.dragging { -webkit-user-select: none; user-select: none; }
 
-  .empty { padding: 18px 16px; color: var(--hint); font-size: 15px; text-align: center; }
-  .screen { text-align: center; padding: 48px 24px; }
-  .screen h2 { font-size: 20px; margin: 0 0 10px; }
-  .screen p { color: var(--hint); margin: 0 0 10px; }
-  .idbox { display: inline-block; margin: 6px 0 14px; padding: 10px 16px; border-radius: 10px; background: var(--card); font: 600 20px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.5px; user-select: all; }
+  /* Дети */
+  .do { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--accent-bg); color: var(--btn); font-size: 18px; cursor: pointer; }
+  .pts { flex: none; font-size: 13px; font-weight: 600; color: var(--btn); padding: 0 12px 0 4px; }
+  .lb { padding: 6px 14px 10px; }
+  .lbrow { display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center; padding: 6px 0; }
+  .bar { height: 8px; border-radius: 4px; background: var(--btn); margin-top: 4px; min-width: 4px; }
+  .lbname { font-size: 15px; }
+  .lbpts { font-weight: 600; font-size: 15px; }
+  .seg { display: flex; gap: 4px; padding: 8px; }
+  .seg button { flex: 1; border: 0; background: none; border-radius: 8px; padding: 6px 4px; font-size: 13px; color: var(--hint); cursor: pointer; }
+  .seg button.on { background: var(--accent-bg); color: var(--btn); font-weight: 600; }
+  .comp { display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 14px; font-size: 14px; position: relative; }
+  .comp + .comp::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep); }
+  .comp .t { flex: 1; min-width: 0; }
+  .comp .d { color: var(--hint); font-size: 12px; }
 
-  #toast { position: fixed; left: 50%; bottom: calc(24px + var(--bottom-inset)); transform: translate(-50%, 20px); background: rgba(30, 30, 30, 0.92); color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 14px; max-width: calc(100% - 32px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 10; text-align: center; }
+  /* События */
+  .strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; padding: 4px 8px 10px; text-align: center; font-size: 12px; }
+  .day { border-radius: 8px; padding: 4px 0 3px; min-height: 52px; cursor: pointer; }
+  .day .wd { color: var(--hint); font-size: 11px; }
+  .day .dn { font-size: 15px; font-weight: 500; }
+  .day .mk { font-size: 10px; line-height: 1.2; min-height: 12px; color: var(--btn); }
+  .day.past { opacity: 0.45; }
+  .day.today { background: var(--accent-bg); }
+  .day.today .dn { color: var(--btn); }
+  .day.conf { background: var(--warn-bg); }
+  .day.sel { box-shadow: inset 0 0 0 2px var(--btn); }
+  .day.out { visibility: hidden; }
+  .dayhdr { padding: 10px 14px 2px; font-size: 13px; color: var(--hint); }
+  .ev { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 14px; cursor: pointer; }
+  .ev .tm { flex: none; width: 44px; color: var(--hint); font-variant-numeric: tabular-nums; }
+  .ev .tt { flex: 1; min-width: 0; }
+  .ev .ic { flex: none; font-size: 15px; }
+  .ev .car.conf { filter: drop-shadow(0 0 2px var(--warn)); }
+  .warn { margin: 2px 12px 6px; padding: 6px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 13px; }
+  .mhdr { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0; font-weight: 600; }
+  .sum { margin: 10px 12px 0; padding: 10px 14px; border-radius: 12px; background: var(--card); font-size: 14px; line-height: 1.7; }
+  .sum div { display: flex; justify-content: space-between; }
+  .sum .w { color: var(--warn); }
+  .bigbtn { display: block; width: calc(100% - 24px); margin: 14px 12px 0; border: 0; border-radius: 12px; background: var(--btn); color: var(--btn-text); padding: 13px; font-weight: 600; font-size: 16px; cursor: pointer; }
+  .bigbtn.sec { background: var(--card); color: var(--btn); }
+  .bigbtn.danger { background: var(--card); color: var(--danger); }
+  .bigbtn:disabled { opacity: 0.5; }
+
+  /* Слова */
+  .flash { margin: 0 12px; padding: 28px 16px 18px; border-radius: 16px; background: var(--card); text-align: center; }
+  .flash .en { font-size: 28px; font-weight: 600; word-break: break-word; }
+  .flash .tr { font-size: 22px; color: var(--btn); margin-top: 10px; min-height: 30px; }
+  .flash .row { display: flex; gap: 8px; margin-top: 18px; }
+  .flash .row button { flex: 1; border: 0; border-radius: 12px; padding: 12px; font-weight: 600; cursor: pointer; }
+  .no { background: var(--warn-bg); color: var(--warn); }
+  .yes { background: var(--btn); color: var(--btn-text); }
+  .say { border: 0; background: var(--accent-bg); color: var(--btn); border-radius: 20px; padding: 4px 12px; margin-top: 8px; cursor: pointer; font-size: 14px; }
+  .word { display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 14px; position: relative; }
+  .word + .word::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep); }
+  .word .w1 { flex: 1; min-width: 0; }
+  .word .w2 { color: var(--hint); font-size: 14px; }
+  .boxes { font-size: 10px; color: var(--btn); letter-spacing: 1px; }
+
+  /* Нижняя шторка (формы, настройки) */
+  .sheet-bg { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.35); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; max-height: calc(100% - var(--top-inset) - 24px); overflow: auto; background: var(--bg); border-radius: 16px 16px 0 0; padding: 0 0 calc(20px + var(--bottom-inset)); -webkit-overflow-scrolling: touch; }
+  .sheet-h { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 8px 16px; background: var(--bg); }
+  .sheet-h b { font-size: 17px; }
+  .field { padding: 10px 14px; position: relative; }
+  .field + .field::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep); }
+  .field label.l { display: block; font-size: 12.5px; color: var(--hint); margin-bottom: 4px; }
+  .field input[type=text], .field input[type=date], .field input[type=time], .field select { width: 100%; border: 0; outline: none; background: transparent; padding: 4px 0; }
+  .sw { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .sw input { width: 22px; height: 22px; accent-color: var(--btn); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--sep); background: none; border-radius: 16px; padding: 5px 11px; font-size: 14px; cursor: pointer; }
+  .chip.on { background: var(--accent-bg); border-color: transparent; color: var(--btn); font-weight: 600; }
+  .rem { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  .rem select { flex: 1; border: 0; background: var(--bg); border-radius: 8px; padding: 6px; }
+  .rem input { width: 22px; height: 22px; accent-color: var(--btn); }
+  .mem { display: flex; align-items: center; gap: 8px; padding: 9px 14px; position: relative; flex-wrap: wrap; }
+  .mem + .mem::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep); }
+  .mem .n { flex: 1; min-width: 120px; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 8px; background: var(--accent-bg); color: var(--btn); }
+  .badge.w { background: var(--warn-bg); color: var(--warn); }
+  .small { font-size: 13px; color: var(--hint); }
+  .mono { font-family: var(--mono); font-size: 13px; }
+
+  .screen { text-align: center; padding: 56px 24px; }
+  .screen h2 { font-size: 21px; margin: 0 0 10px; }
+  .screen p { color: var(--hint); margin: 0 0 12px; }
+  .idbox { display: inline-block; margin: 4px 0 14px; padding: 9px 16px; border-radius: 10px; background: var(--card); font: 600 19px/1 var(--mono); user-select: all; }
+
+  #toast { position: fixed; left: 50%; bottom: calc(86px + var(--bottom-inset)); transform: translate(-50%, 20px); background: rgba(30, 30, 30, 0.92); color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 14px; max-width: calc(100% - 32px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 60; text-align: center; }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
 </head>
 <body>
 
-<div id="loading" class="screen"><p>Загружаю список…</p></div>
+<div id="loading" class="screen"><p>Загружаю…</p></div>
 
-<div id="app" hidden>
-  <div class="top">
-    <h1>Покупки</h1>
-    <span class="sync" id="sync"></span>
-  </div>
-
-  <div class="card">
-    <form class="add" id="addForm" autocomplete="off">
-      <input id="addInput" type="text" placeholder="молоко, хлеб, яйца" enterkeyhint="send" maxlength="500">
-      <button class="addbtn" type="submit" aria-label="Добавить">+</button>
-    </form>
-  </div>
-
-  <div class="sec"><h2 id="todoTitle">Купить</h2></div>
-  <div class="card" id="todo"></div>
-
-  <div id="doneBlock" hidden>
-    <div class="sec"><h2 id="doneTitle">Куплено</h2><button class="linkbtn" id="clearDone" type="button">Убрать купленное</button></div>
-    <div class="card" id="done"></div>
-  </div>
-</div>
-
-<div id="denied" class="screen" hidden>
+<div id="noaccess" class="screen" hidden>
   <h2>Нет доступа</h2>
-  <p id="deniedName"></p>
+  <p id="naHello"></p>
   <p>Твой Telegram ID:</p>
-  <div class="idbox" id="deniedId"></div>
-  <p>Попроси владельца добавить этот ID в настройки сервера (ALLOWED_USER_IDS), потом открой приложение заново.</p>
+  <div class="idbox" id="naId"></div>
+  <p>Нажми кнопку — администратору придёт сообщение от бота, и он откроет доступ.</p>
+  <button class="bigbtn" id="naRequest" type="button">Запросить доступ</button>
 </div>
-
+<div id="pending" class="screen" hidden>
+  <h2>Запрос отправлен</h2>
+  <p>Ждём, пока администратор разрешит доступ. Эта страница откроется сама.</p>
+</div>
+<div id="denied" class="screen" hidden>
+  <h2>Доступ отклонён</h2>
+  <p>Если это ошибка — напиши администратору.</p>
+</div>
 <div id="outside" class="screen" hidden>
   <h2>Открой через Telegram</h2>
   <p>Это приложение работает внутри Telegram: зайди в чат с ботом и нажми кнопку слева от поля ввода.</p>
 </div>
-
 <div id="expired" class="screen" hidden>
   <h2>Сессия устарела</h2>
   <p>Закрой приложение и открой его заново из чата с ботом.</p>
 </div>
-
 <div id="badauth" class="screen" hidden>
   <h2>Сервер не принял вход</h2>
-  <p>Подпись Telegram не сошлась. Скорее всего, на сервере указан токен другого бота — проверь BOT_TOKEN.</p>
+  <p>Подпись Telegram не сошлась — скорее всего, на сервере указан токен другого бота (BOT_TOKEN).</p>
 </div>
-
 <div id="neterr" class="screen" hidden>
   <h2>Нет связи с сервером</h2>
   <p>Проверь интернет или работает ли сервер.</p>
   <button class="linkbtn" id="retry" type="button">Повторить</button>
+</div>
+
+<div id="app" hidden>
+  <div class="hdr">
+    <h1 id="title">Покупки</h1>
+    <span class="sync" id="sync"></span>
+    <button class="iconbtn" id="openSettings" type="button" aria-label="Настройки">⚙︎</button>
+  </div>
+
+  <div id="notifyBanner" class="banner" hidden>
+    <span>Разреши боту писать тебе — будут приходить уведомления и напоминания.</span>
+    <button class="linkbtn" id="allowWrite" type="button">Разрешить</button>
+  </div>
+
+  <!-- Покупки -->
+  <section id="tab-shop" class="tab">
+    <div class="card">
+      <form class="add" data-list="shop" autocomplete="off">
+        <input type="text" placeholder="молоко, хлеб, яйца" enterkeyhint="send" maxlength="1000">
+        <select aria-label="Категория"></select>
+        <button class="addbtn" type="submit" aria-label="Добавить">+</button>
+      </form>
+    </div>
+    <p class="hint">Нажми на слово — перевод. Удерживай — изменить. ⋮⋮ — перетащить в категорию.</p>
+    <div class="area" id="area-shop"></div>
+  </section>
+
+  <!-- Дела -->
+  <section id="tab-todo" class="tab" hidden>
+    <div class="card">
+      <form class="add" data-list="todo" autocomplete="off">
+        <input type="text" placeholder="позвонить в автосервис" enterkeyhint="send" maxlength="1000">
+        <select aria-label="Категория"></select>
+        <button class="addbtn" type="submit" aria-label="Добавить">+</button>
+      </form>
+    </div>
+    <div class="area" id="area-todo"></div>
+  </section>
+
+  <!-- Дети -->
+  <section id="tab-kids" class="tab" hidden>
+    <div class="card" id="kids-board"></div>
+    <div class="sec"><h2>Добавить дело</h2></div>
+    <div class="card">
+      <form class="add" data-list="kids" autocomplete="off">
+        <input type="text" placeholder="разобрать посудомойку" enterkeyhint="send" maxlength="1000">
+        <button class="addbtn" type="submit" aria-label="Добавить">+</button>
+      </form>
+      <div class="addrow2">
+        <label>Баллы <select id="kidsPoints"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></label>
+        <label><input type="checkbox" id="kidsAlways"> всегда (не исчезает после выполнения)</label>
+      </div>
+    </div>
+    <div class="area" id="area-kids"></div>
+  </section>
+
+  <!-- События -->
+  <section id="tab-events" class="tab" hidden>
+    <div class="card">
+      <div class="seg" id="evMode">
+        <button type="button" data-mode="week" class="on">Неделя</button>
+        <button type="button" data-mode="2w">2 недели</button>
+        <button type="button" data-mode="month">Месяц</button>
+      </div>
+      <div id="ev-strip"></div>
+    </div>
+    <div class="area" id="area-events"></div>
+    <button class="bigbtn" id="addEvent" type="button">＋ Добавить событие</button>
+  </section>
+
+  <!-- Слова -->
+  <section id="tab-words" class="tab" hidden>
+    <div class="area" id="area-words"></div>
+  </section>
+
+  <nav class="nav" id="nav">
+    <button type="button" data-tab="shop" class="on"><span class="e">🛒</span>Покупки</button>
+    <button type="button" data-tab="todo"><span class="e">✅</span>Дела</button>
+    <button type="button" data-tab="kids"><span class="e">⭐</span>Дети</button>
+    <button type="button" data-tab="events"><span class="e">📅</span>События</button>
+    <button type="button" data-tab="words"><span class="e">🔤</span>Слова</button>
+  </nav>
+</div>
+
+<div id="sheetBg" class="sheet-bg" hidden>
+  <div class="sheet" id="sheet">
+    <div class="sheet-h"><b id="sheetTitle"></b><button class="iconbtn" id="sheetClose" type="button" aria-label="Закрыть">✕</button></div>
+    <div id="sheetBody"></div>
+  </div>
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
@@ -129,36 +316,36 @@
 (function () {
   'use strict';
 
-  var tg = window.Telegram && window.Telegram.WebApp;
-  var initData = (tg && tg.initData) || '';
-  function supports(v) { return !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast(v)); }
-
+  // =====================================================================
+  // Telegram и утилиты
+  // =====================================================================
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const initData = (tg && tg.initData) || '';
+  const supports = (v) => !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast(v));
   if (tg) {
     tg.ready();
     tg.expand();
     if (supports('6.1')) { tg.setHeaderColor('secondary_bg_color'); tg.setBackgroundColor('secondary_bg_color'); }
-    // Чтобы прокрутка длинного списка вниз не сворачивала приложение.
-    if (supports('7.7')) tg.disableVerticalSwipes();
+    if (supports('7.7')) tg.disableVerticalSwipes(); // иначе свайп вниз при перетаскивании сворачивает приложение
   }
 
-  // ---------- Утилиты ----------
-  function $(s) { return document.querySelector(s); }
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-  var toastTimer;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const LISTS = { shop: 'Покупки', todo: 'Дела' };
+  const TITLES = { shop: 'Покупки', todo: 'Дела', kids: 'Дети', events: 'События', words: 'Слова' };
+
+  let toastTimer;
   function toast(msg) {
-    var t = $('#toast');
+    const t = $('#toast');
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2500);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
   }
   function haptic(kind, val) {
     if (!supports('6.1')) return;
-    var H = tg.HapticFeedback;
+    const H = tg.HapticFeedback;
     if (kind === 'impact') H.impactOccurred(val || 'light');
     else if (kind === 'notify') H.notificationOccurred(val || 'success');
     else H.selectionChanged();
@@ -167,184 +354,892 @@
     if (supports('6.2')) tg.showConfirm(text, cb);
     else cb(window.confirm(text));
   }
+  // Меню из 2–3 кнопок: Telegram-попап или обычный confirm вне Telegram.
+  function menu(title, buttons, cb) {
+    if (supports('6.2')) {
+      tg.showPopup({ title: title, message: 'Что сделать?', buttons: buttons.concat([{ type: 'cancel' }]).slice(0, 3) }, (id) => id && cb(id));
+    } else {
+      const names = buttons.map((b, i) => (i + 1) + ' — ' + b.text).join('\n');
+      const n = parseInt(window.prompt(title + '\n' + names, ''), 10);
+      if (buttons[n - 1]) cb(buttons[n - 1].id);
+    }
+  }
   function show(id) {
-    ['loading', 'app', 'denied', 'outside', 'expired', 'badauth', 'neterr'].forEach(function (s) { $('#' + s).hidden = s !== id; });
+    ['loading', 'noaccess', 'pending', 'denied', 'outside', 'expired', 'badauth', 'neterr', 'app'].forEach((s) => { $('#' + s).hidden = s !== id; });
+  }
+  function storeGet(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
+  function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* хранилище недоступно — не страшно */ } }
+
+  // Даты
+  const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+  const WD_FULL = ['', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+  const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const MON_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+  const pad = (n) => (n < 10 ? '0' : '') + n;
+  const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const isoWd = (d) => d.getDay() || 7;
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const monday = (d) => addDays(startOfDay(d), 1 - isoWd(d));
+  const toMin = (t) => { const p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); };
+  function dayLabel(d) {
+    const today = startOfDay(new Date());
+    const diff = Math.round((startOfDay(d) - today) / 86400000);
+    const base = WD[d.getDay()] + ', ' + d.getDate() + ' ' + MON[d.getMonth()];
+    if (diff === 0) return 'Сегодня, ' + base;
+    if (diff === 1) return 'Завтра, ' + base;
+    return base.charAt(0).toUpperCase() + base.slice(1);
+  }
+  function ago(iso) {
+    const d = new Date(iso);
+    const today = startOfDay(new Date());
+    const diff = Math.round((today - startOfDay(d)) / 86400000);
+    const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    if (diff === 0) return 'сегодня ' + hm;
+    if (diff === 1) return 'вчера ' + hm;
+    return d.getDate() + ' ' + MON[d.getMonth()];
   }
 
-  // ---------- Запросы к серверу ----------
-  // initData уходит в заголовке — сервер проверит подпись токеном бота.
+  // =====================================================================
+  // Сервер
+  // =====================================================================
   function api(method, path, body) {
-    var headers = { 'Content-Type': 'application/json' };
+    const headers = { 'Content-Type': 'application/json' };
     if (initData) headers.Authorization = 'tma ' + initData;
     return fetch(path, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined })
-      .then(function (res) {
-        return res.json().catch(function () { return {}; }).then(function (data) {
-          if (!res.ok) {
-            var err = new Error(data.error || ('HTTP ' + res.status));
-            err.status = res.status;
-            err.code = data.error;
-            err.data = data;
-            throw err;
-          }
-          return data;
-        });
-      });
+      .then((res) => res.json().catch(() => ({})).then((data) => {
+        if (!res.ok) {
+          const err = new Error(data.message || data.error || ('HTTP ' + res.status));
+          err.status = res.status; err.code = data.error; err.data = data;
+          throw err;
+        }
+        return data;
+      }));
   }
 
-  // ---------- Состояние ----------
-  var me = null;
-  var rev = -1;
-  var items = [];
-  var busy = 0; // сколько изменений сейчас летит на сервер — пока они идут, опрос не перерисовывает список
+  let me = null;      // кто я (из /api/me)
+  let V = null;       // всё состояние (из /api/state)
+  let busy = 0;       // сколько изменений летит на сервер
+  let needRender = false;
+  let tab = storeGet('tab', 'shop');
+  const revealed = new Set(); // какие слова сейчас показаны с переводом
+  const revealSent = new Set();
+
+  function setSync(text, isErr) { const s = $('#sync'); s.textContent = text; s.classList.toggle('err', !!isErr); }
 
   function apply(data) {
-    rev = data.rev;
-    items = data.items || [];
-    render();
+    V = data;
     setSync('');
-  }
-
-  function setSync(text, isErr) {
-    var s = $('#sync');
-    s.textContent = text;
-    s.classList.toggle('err', !!isErr);
+    // Открытые настройки обновляем, если человек ничего в них не печатает.
+    const sb = $('#setBody');
+    if (sb && !sb.contains(document.activeElement)) renderSettings();
+    if (drag || editingInline) { needRender = true; return; }
+    render();
   }
 
   function handleError(err) {
     if (err.code === 'expired') { stopPolling(); show('expired'); return; }
-    if (err.code === 'not_allowed') { stopPolling(); showDenied(err.data.user_id); return; }
     if (err.code === 'bad_init_data') { stopPolling(); show('badauth'); return; }
+    if (err.code === 'not_allowed') { stopPolling(); boot(); return; }
     if (err.status === 401) { stopPolling(); show('outside'); return; }
-    if ($('#app').hidden) { show('neterr'); return; } // ещё не загрузились — показываем экран ошибки
-    setSync('нет связи', true);
-    toast('Не получилось: ' + (err.message || 'ошибка сети'));
+    if ($('#app').hidden) { show('neterr'); return; }
+    if (err.status >= 400 && err.status < 500) toast(err.message);
+    else { setSync('нет связи', true); toast('Не получилось: ' + (err.message || 'ошибка сети')); }
     haptic('notify', 'error');
   }
 
-  function showDenied(id) {
-    $('#deniedId').textContent = id;
-    $('#deniedName').textContent = me && me.name ? 'Привет, ' + me.name + '!' : '';
-    show('denied');
-  }
-
-  // ---------- Отрисовка ----------
-  function itemHtml(it, pending) {
-    var who = me && it.added_by !== me.id && it.added_name ? '<div class="who">добавил(а) ' + esc(it.added_name) + '</div>' : '';
-    return '<div class="item' + (it.done ? ' done' : '') + (pending ? ' pending' : '') + '">' +
-      '<button class="check" type="button" data-toggle="' + it.id + '" aria-label="Отметить">' + (it.done ? '✓' : '') + '</button>' +
-      '<div class="body" data-toggle="' + it.id + '"><div class="txt">' + esc(it.text) + '</div>' + who + '</div>' +
-      '<button class="del" type="button" data-del="' + it.id + '" aria-label="Удалить">×</button></div>';
-  }
-
-  function render() {
-    var todo = items.filter(function (i) { return !i.done; });
-    var done = items.filter(function (i) { return i.done; })
-      .sort(function (a, b) { return String(b.done_at).localeCompare(String(a.done_at)); });
-
-    $('#todoTitle').textContent = todo.length ? 'Купить · ' + todo.length : 'Купить';
-    $('#todo').innerHTML = todo.length
-      ? todo.map(function (i) { return itemHtml(i, i.id < 0); }).join('')
-      : '<div class="empty">' + (done.length ? 'Всё куплено 🎉' : 'Список пуст. Напиши, что купить — можно сразу несколько через запятую.') + '</div>';
-
-    $('#doneBlock').hidden = !done.length;
-    $('#doneTitle').textContent = 'Куплено · ' + done.length;
-    $('#done').innerHTML = done.map(function (i) { return itemHtml(i, false); }).join('');
-  }
-
-  // ---------- Действия ----------
-  // Сначала меняем экран сразу (оптимистично), потом отправляем на сервер
-  // и заменяем список тем, что вернул сервер.
+  // Изменение: сначала сразу на экране (если можно), потом на сервере; ответ сервера — истина.
   function change(optimistic, request) {
-    optimistic();
-    render();
+    if (optimistic) { optimistic(); render(); }
     busy++;
     return request()
-      .then(function (data) { busy--; apply(data); })
-      .catch(function (err) { busy--; handleError(err); load(); });
+      .then((data) => { busy--; apply(data); return data; })
+      .catch((err) => { busy--; handleError(err); load(true); });
   }
 
-  var tempId = -1;
-  $('#addForm').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var input = $('#addInput');
-    var texts = input.value.split(/[,;\n]/).map(function (s) { return s.trim(); }).filter(Boolean);
-    if (!texts.length) return;
-    input.value = '';
-    haptic('impact', 'light');
-    change(function () {
-      texts.forEach(function (t) {
-        items.push({ id: tempId--, text: t, done: false, added_by: me.id, added_name: me.name });
-      });
-    }, function () { return api('POST', '/api/items', { texts: texts }); });
-  });
-
-  document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-toggle]');
-    if (t) {
-      var id = +t.getAttribute('data-toggle');
-      var it = items.filter(function (i) { return i.id === id; })[0];
-      if (!it || id < 0) return;
-      var done = !it.done;
-      haptic('select');
-      change(function () { it.done = done; it.done_at = done ? new Date().toISOString() : null; },
-        function () { return api('PATCH', '/api/items/' + id, { done: done }); });
-      return;
-    }
-    var d = e.target.closest('[data-del]');
-    if (d) {
-      var delId = +d.getAttribute('data-del');
-      if (delId < 0) return;
-      haptic('impact', 'medium');
-      change(function () { items = items.filter(function (i) { return i.id !== delId; }); },
-        function () { return api('DELETE', '/api/items/' + delId); });
-    }
-  });
-
-  $('#clearDone').addEventListener('click', function () {
-    var n = items.filter(function (i) { return i.done; }).length;
-    if (!n) return;
-    confirmBox('Убрать купленное (' + n + ' шт.) из списка?', function (ok) {
-      if (!ok) return;
-      haptic('notify', 'success');
-      change(function () { items = items.filter(function (i) { return !i.done; }); },
-        function () { return api('POST', '/api/items/clear-done'); });
-    });
-  });
-
-  // ---------- Синхронизация ----------
-  // Простой опрос: раз в 4 секунды спрашиваем список, пока приложение на экране.
-  // Перерисовываем, только если на сервере изменилась версия (rev).
-  function load() {
-    return api('GET', '/api/items').then(function (data) {
-      if (busy === 0 && data.rev !== rev) apply(data);
-      else setSync('');
+  function load(force) {
+    const q = force || !V ? '' : '?rev=' + V.rev;
+    return api('GET', '/api/state' + q).then((data) => {
+      if (busy > 0 || data.same) { setSync(''); return; }
+      apply(data);
     }).catch(handleError);
   }
-  var timer = null;
-  function startPolling() {
-    stopPolling();
-    timer = setInterval(function () { if (!document.hidden) load(); }, 4000);
-  }
+  let timer = null;
+  function startPolling() { stopPolling(); timer = setInterval(() => { if (!document.hidden) load(); }, 4000); }
   function stopPolling() { if (timer) clearInterval(timer); timer = null; }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && me && me.allowed) load(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && V) load(); });
 
-  // ---------- Старт ----------
-  function start() {
-    show('loading');
-    api('GET', '/api/me')
-      .then(function (data) {
-        me = data;
-        if (!me.allowed) { showDenied(me.id); return; }
-        return api('GET', '/api/items').then(function (list) {
-          show('app');
-          apply(list);
-          startPolling();
-        });
-      })
-      .catch(handleError);
+  // =====================================================================
+  // Отрисовка
+  // =====================================================================
+  function render() {
+    if (!V) return;
+    needRender = false;
+    $('#title').textContent = TITLES[tab];
+    $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    $$('.tab').forEach((s) => { s.hidden = s.id !== 'tab-' + tab; });
+    $('#notifyBanner').hidden = !(V.me.notify && !V.me.can_message && (tab === 'shop' || tab === 'events'));
+    fillCategorySelects();
+    if (tab === 'shop' || tab === 'todo') renderList(tab);
+    else if (tab === 'kids') renderKids();
+    else if (tab === 'events') renderEvents();
+    else renderWords();
   }
-  $('#retry').addEventListener('click', start);
-  start();
+
+  function memberName(id) {
+    const m = (V.members || []).find((x) => x.id === id);
+    return m ? m.name : '';
+  }
+
+  function fillCategorySelects() {
+    $$('form.add').forEach((f) => {
+      const sel = $('select', f);
+      if (!sel) return;
+      const cats = V.categories[f.dataset.list] || [];
+      const key = cats.join('|');
+      if (sel.dataset.key === key) return;
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">авто</option>' + cats.map((c) => '<option>' + esc(c) + '</option>').join('');
+      sel.value = cats.indexOf(cur) >= 0 ? cur : '';
+      sel.dataset.key = key;
+    });
+  }
+
+  // Текст позиции: английский, по нажатию — русский.
+  function textBlock(kind, id, en, ru, pending, meta) {
+    const key = kind + ':' + id;
+    let html = '<div class="txt">' + esc(en) + (pending ? ' <span class="pend">· перевод скоро</span>' : '') + '</div>';
+    if (revealed.has(key)) {
+      const shown = ru && ru.toLowerCase() !== String(en).toLowerCase() ? ru : (pending ? 'перевод появится позже' : '—');
+      html += '<div class="ru">' + esc(shown) + '</div>';
+    }
+    if (meta) html += '<div class="meta">' + meta + '</div>';
+    return html;
+  }
+
+  function itemRow(it, opts) {
+    const who = it.added_by !== V.me.id && it.added_name ? esc(it.added_name) : '';
+    let meta = who;
+    if (it.list === 'kids') meta = (it.always ? '∞ всегда' : '') + (who ? (it.always ? ' · ' : '') + who : '');
+    let html = '<div class="item' + (it.done ? ' done' : '') + '" data-id="' + it.id + '" data-order="' + it.order + '">';
+    if (it.list === 'kids' && !it.done) html += '<button class="do" type="button" data-act="complete" data-id="' + it.id + '" aria-label="Сделано">✓</button>';
+    else html += '<button class="check" type="button" data-act="toggle" data-id="' + it.id + '" aria-label="Отметить">' + (it.done ? '✓' : '') + '</button>';
+    html += '<div class="body" data-act="reveal" data-kind="i" data-id="' + it.id + '">' + textBlock('i', it.id, it.text, it.text_ru, it.pending, meta) + '</div>';
+    if (it.list === 'kids') html += '<span class="pts">+' + (it.points || 1) + '</span>';
+    if (opts && opts.drag) html += '<span class="handle" data-drag="' + it.id + '" aria-label="Перетащить">⋮⋮</span>';
+    else if (it.done) html += '<button class="del" type="button" data-act="delete" data-id="' + it.id + '" aria-label="Удалить">×</button>';
+    return html + '</div>';
+  }
+
+  const byOrder = (a, b) => (a.order - b.order) || (a.id - b.id);
+
+  function renderList(list) {
+    const items = V.items.filter((i) => i.list === list);
+    const todo = items.filter((i) => !i.done);
+    const done = items.filter((i) => i.done).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)));
+    const cats = [''].concat(V.categories[list] || []);
+    let html = '';
+    if (!items.length) html += '<div class="empty">' + (list === 'shop' ? 'Список пуст. Напиши, что купить — можно сразу несколько через запятую.' : 'Дел пока нет.') + '</div>';
+    cats.forEach((c) => {
+      const inCat = todo.filter((i) => i.category === c).sort(byOrder);
+      html += '<div class="cat' + (inCat.length ? '' : ' empty') + '" data-cat="' + esc(c) + '">' +
+        '<div class="sec"><h2>' + esc(c || 'Без категории') + (inCat.length ? ' · ' + inCat.length : '') + '</h2></div>' +
+        '<div class="card">' + inCat.map((i) => itemRow(i, { drag: true })).join('') + '</div></div>';
+    });
+    if (done.length) {
+      html += '<div class="sec"><h2>' + (list === 'shop' ? 'Куплено' : 'Сделано') + ' · ' + done.length + '</h2>' +
+        '<button class="linkbtn" type="button" data-act="clear" data-list="' + list + '">Убрать</button></div>' +
+        '<div class="card">' + done.map((i) => itemRow(i)).join('') + '</div>';
+    }
+    $('#area-' + list).innerHTML = html;
+  }
+
+  // ---------- Дети ----------
+  let statsPeriod = storeGet('statsPeriod', 'week');
+
+  function periodStart(p) {
+    const now = new Date();
+    if (p === 'week') return monday(now);
+    if (p === 'month') return new Date(now.getFullYear(), now.getMonth(), 1);
+    return new Date(0);
+  }
+
+  function renderKids() {
+    const from = periodStart(statsPeriod);
+    const pts = {};
+    V.completions.forEach((c) => { if (new Date(c.at) >= from) pts[c.user_id] = (pts[c.user_id] || 0) + c.points; });
+    const rows = V.members.filter((m) => m.status === 'approved').map((m) => ({ id: m.id, name: m.name, p: pts[m.id] || 0 }));
+    Object.keys(pts).forEach((id) => { if (!rows.find((r) => r.id === +id)) rows.push({ id: +id, name: (V.completions.find((c) => c.user_id === +id) || {}).user_name || 'ID ' + id, p: pts[id] }); });
+    rows.sort((a, b) => b.p - a.p);
+    const max = Math.max(1, ...rows.map((r) => r.p));
+    const medals = ['🥇', '🥈', '🥉'];
+    $('#kids-board').innerHTML =
+      '<div class="seg" data-stats>' +
+      [['week', 'Неделя'], ['month', 'Месяц'], ['all', 'Всё время']].map((p) => '<button type="button" data-period="' + p[0] + '" class="' + (statsPeriod === p[0] ? 'on' : '') + '">' + p[1] + '</button>').join('') +
+      '</div><div class="lb">' +
+      (rows.some((r) => r.p > 0) ? rows.map((r, i) => '<div class="lbrow"><span>' + (r.p > 0 && i < 3 ? medals[i] : '') + '</span><div><div class="lbname">' + esc(r.name) + '</div><div class="bar" style="width:' + Math.round(r.p / max * 100) + '%"></div></div><span class="lbpts">' + r.p + '</span></div>').join('')
+        : '<div class="empty">Пока никто не набрал баллов за этот период.</div>') +
+      '</div>';
+
+    const items = V.items.filter((i) => i.list === 'kids');
+    const open = items.filter((i) => !i.done).sort(byOrder);
+    const done = items.filter((i) => i.done);
+    let html = '<div class="sec"><h2>Дела · ' + open.length + '</h2></div>';
+    html += '<div class="card">' + (open.length ? open.map((i) => itemRow(i)).join('') : '<div class="empty">Добавь дела выше. «Всегда» — для постоянных, вроде посудомойки.</div>') + '</div>';
+    if (done.length) {
+      html += '<div class="sec"><h2>Сделано · ' + done.length + '</h2><button class="linkbtn" type="button" data-act="clear" data-list="kids">Убрать</button></div>' +
+        '<div class="card">' + done.map((i) => itemRow(i)).join('') + '</div>';
+    }
+    const recent = V.completions.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 15);
+    if (recent.length) {
+      html += '<div class="sec"><h2>Последние баллы</h2></div><div class="card">' + recent.map((c) => {
+        const canUndo = (c.user_id === V.me.id || V.me.admin) && (Date.now() - new Date(c.at)) < 7 * 86400000;
+        return '<div class="comp"><div class="t"><b>' + esc(c.user_name) + '</b> · ' + esc(c.text) + '<div class="d">' + ago(c.at) + '</div></div><span class="pts">+' + c.points + '</span>' +
+          (canUndo ? '<button class="del" type="button" data-act="undo" data-id="' + c.id + '" aria-label="Отменить">×</button>' : '') + '</div>';
+      }).join('') + '</div>';
+    }
+    $('#area-kids').innerHTML = html;
+  }
+
+  // ---------- События ----------
+  let evMode = storeGet('evMode', 'week');
+  let monthShift = 0;
+  let selDay = null;
+
+  function eventsOn(day) {
+    const key = ymd(day), wd = isoWd(day);
+    return V.events.filter((e) => (e.weekly ? e.weekday === wd : e.date === key)).sort((a, b) => toMin(a.time) - toMin(b.time));
+  }
+  // Конфликт: машина нужна для двух событий в один день с разницей меньше 2 часов.
+  function carConflicts(list) {
+    const ids = new Set();
+    const cars = list.filter((e) => e.car);
+    for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
+      if (Math.abs(toMin(cars[i].time) - toMin(cars[j].time)) < 120) { ids.add(cars[i].id); ids.add(cars[j].id); }
+    }
+    return ids;
+  }
+
+  function dayCell(d, opts) {
+    const evs = eventsOn(d);
+    const today = startOfDay(new Date());
+    const conf = carConflicts(evs).size > 0;
+    const car = evs.some((e) => e.car);
+    const cls = ['day'];
+    if (+startOfDay(d) === +today) cls.push('today');
+    if (d < today) cls.push('past');
+    if (conf) cls.push('conf');
+    if (opts && opts.out) cls.push('out');
+    if (selDay && ymd(selDay) === ymd(d)) cls.push('sel');
+    const dots = evs.length ? '•'.repeat(Math.min(evs.length, 3)) : '';
+    return '<div class="' + cls.join(' ') + '" data-day="' + ymd(d) + '">' +
+      (opts && opts.wd ? '<div class="wd">' + WD[d.getDay()] + '</div>' : '') +
+      '<div class="dn">' + d.getDate() + '</div><div class="mk">' + dots + (car ? ' 🚗' : '') + '</div></div>';
+  }
+
+  function eventRow(e, conflicts) {
+    const who = (e.who || []).map(memberName).filter(Boolean).join(', ');
+    return '<div class="ev" data-act="editEvent" data-id="' + e.id + '"><span class="tm">' + esc(e.time) + '</span>' +
+      '<div class="tt body" data-act="reveal" data-kind="e" data-id="' + e.id + '">' + textBlock('e', e.id, e.title, e.title_ru, e.pending, who ? esc(who) : '') + '</div>' +
+      (e.weekly ? '<span class="ic" title="каждую неделю">🔁</span>' : '') +
+      (e.car ? '<span class="ic car' + (conflicts.has(e.id) ? ' conf' : '') + '" title="нужна машина">🚗</span>' : '') + '</div>';
+  }
+
+  function dayList(days) {
+    let html = '';
+    days.forEach((d) => {
+      const evs = eventsOn(d);
+      if (!evs.length) return;
+      const conf = carConflicts(evs);
+      html += '<div class="dayhdr">' + esc(dayLabel(d)) + '</div><div class="card">' + evs.map((e) => eventRow(e, conf)).join('') + '</div>';
+      if (conf.size) html += '<div class="warn">⚠️ Машина нужна в двух местах почти одновременно</div>';
+    });
+    return html;
+  }
+
+  function renderEvents() {
+    $$('#evMode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === evMode));
+    const today = startOfDay(new Date());
+    let strip = '', area = '';
+    if (evMode === 'week' || evMode === '2w') {
+      const weeks = evMode === 'week' ? 1 : 2;
+      const start = monday(today);
+      for (let w = 0; w < weeks; w++) {
+        strip += '<div class="strip">';
+        for (let i = 0; i < 7; i++) strip += dayCell(addDays(start, w * 7 + i), { wd: w === 0 });
+        strip += '</div>';
+      }
+      const days = [];
+      for (let d = today; d < addDays(start, weeks * 7); d = addDays(d, 1)) days.push(d);
+      area = dayList(days) || '<div class="empty">На ' + (weeks === 1 ? 'этой неделе' : 'двух неделях') + ' ничего нет.</div>';
+      if (V.events.length === 0) area = '<div class="empty">Событий пока нет. Добавь первое — например, «каждую пятницу в 19:00 лошади».</div>';
+    } else {
+      const first = new Date(today.getFullYear(), today.getMonth() + monthShift, 1);
+      const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+      strip = '<div class="mhdr"><button class="iconbtn" type="button" data-mshift="-1">‹</button><span>' + MON_NOM[first.getMonth()] + ' ' + first.getFullYear() + '</span><button class="iconbtn" type="button" data-mshift="1">›</button></div>';
+      strip += '<div class="strip">' + ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map((w) => '<div class="wd small">' + w + '</div>').join('') + '</div><div class="strip">';
+      for (let i = 1; i < isoWd(first); i++) strip += dayCell(addDays(first, i - isoWd(first)), { out: true });
+      let total = 0, cars = 0, conflicts = 0;
+      for (let d = first; d <= last; d = addDays(d, 1)) {
+        strip += dayCell(d);
+        const evs = eventsOn(d);
+        total += evs.length;
+        cars += evs.filter((e) => e.car).length;
+        if (carConflicts(evs).size) conflicts++;
+      }
+      strip += '</div>';
+      area = '<div class="sum"><div><span>Событий за месяц</span><b>' + total + '</b></div><div><span>Нужна машина</span><b>' + cars + '</b></div>' +
+        (conflicts ? '<div class="w"><span>Дней с конфликтом по машине</span><b>' + conflicts + '</b></div>' : '') + '</div>';
+      if (selDay && selDay.getMonth() === first.getMonth()) area += dayList([selDay]) || '<div class="empty">' + esc(dayLabel(selDay)) + ': ничего нет.</div>';
+      else area += '<p class="hint">Нажми на день — покажу события.</p>';
+    }
+    $('#ev-strip').innerHTML = strip;
+    $('#area-events').innerHTML = area;
+  }
+
+  // ---------- Слова ----------
+  let flipped = false;
+  function renderWords() {
+    const cards = V.cards.slice();
+    const now = Date.now();
+    const due = cards.filter((c) => new Date(c.due) <= now).sort((a, b) => new Date(a.due) - new Date(b.due));
+    let html = '';
+    if (!cards.length) {
+      html = '<div class="empty">Здесь будут слова, на которые ты нажимал, чтобы увидеть перевод.<br><br>Нажми на любую покупку или дело — появится русский перевод, а слово попадёт сюда для повторения.</div>';
+    } else {
+      html += '<p class="hint" style="margin-bottom:10px">Слов: ' + cards.length + ' · повторить сейчас: ' + due.length + '</p>';
+      if (due.length) {
+        const c = due[0];
+        html += '<div class="flash"><div class="en">' + esc(c.en) + '</div>' +
+          ('speechSynthesis' in window ? '<button class="say" type="button" data-say="' + esc(c.en) + '">🔊 Послушать</button>' : '') +
+          '<div class="tr">' + (flipped ? esc(c.ru) : '') + '</div>' +
+          (flipped
+            ? '<div class="row"><button class="no" type="button" data-answer="0" data-id="' + c.id + '">Не помню</button><button class="yes" type="button" data-answer="1" data-id="' + c.id + '">Помню</button></div>'
+            : '<div class="row"><button class="yes" type="button" data-flip>Показать перевод</button></div>') +
+          '</div>';
+      } else {
+        html += '<div class="flash"><div class="en">🎉</div><div class="tr">На сейчас всё повторено</div></div>';
+      }
+      html += '<div class="sec"><h2>Все слова</h2></div><div class="card">' + cards.sort((a, b) => a.en.localeCompare(b.en)).map((c) =>
+        '<div class="word"><div class="w1">' + esc(c.en) + ' <span class="boxes">' + '●'.repeat(c.box) + '○'.repeat(5 - c.box) + '</span><div class="w2">' + esc(c.ru) + '</div></div>' +
+        '<button class="del" type="button" data-act="delCard" data-id="' + c.id + '" aria-label="Удалить">×</button></div>').join('') + '</div>';
+    }
+    $('#area-words').innerHTML = html;
+  }
+
+  // =====================================================================
+  // Действия
+  // =====================================================================
+  const item = (id) => V.items.find((i) => i.id === id);
+
+  // Добавление (все три списка)
+  $$('form.add').forEach((f) => f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('input[type=text]', f);
+    const texts = input.value.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
+    if (!texts.length) return;
+    const list = f.dataset.list;
+    const body = { list: list, texts: texts };
+    const sel = $('select', f);
+    if (sel) body.category = sel.value;
+    if (list === 'kids') { body.points = +$('#kidsPoints').value; body.always = $('#kidsAlways').checked; }
+    input.value = '';
+    haptic('impact', 'light');
+    setSync('сохраняю…');
+    change(null, () => api('POST', '/api/items', body));
+  }));
+
+  // Удержание на позиции — меню «Изменить / Удалить».
+  let pressTimer = null, pressFired = false, pressStart = null;
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('.body[data-kind="i"]');
+    pressFired = false;
+    if (!b || e.target.closest('[data-drag]')) return;
+    pressStart = { x: e.clientX, y: e.clientY };
+    pressTimer = setTimeout(() => { pressFired = true; haptic('impact', 'medium'); itemMenu(+b.dataset.id); }, 550);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (pressTimer && pressStart && (Math.abs(e.clientX - pressStart.x) > 10 || Math.abs(e.clientY - pressStart.y) > 10)) { clearTimeout(pressTimer); pressTimer = null; }
+  });
+  ['pointerup', 'pointercancel'].forEach((t) => document.addEventListener(t, () => { clearTimeout(pressTimer); pressTimer = null; }));
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest('.body')) e.preventDefault(); });
+
+  function itemMenu(id) {
+    const it = item(id);
+    if (!it) return;
+    menu(it.text, [{ id: 'edit', type: 'default', text: 'Изменить' }, { id: 'del', type: 'destructive', text: 'Удалить' }], (act) => {
+      if (act === 'del') change(() => { V.items = V.items.filter((i) => i.id !== id); }, () => api('DELETE', '/api/items/' + id));
+      if (act === 'edit') editItemSheet(it);
+    });
+  }
+
+  function editItemSheet(it) {
+    const cats = V.categories[it.list] || [];
+    let html = '<div class="card"><div class="field"><label class="l">Текст (можно по-русски — переведу)</label><input type="text" id="fText" value="' + esc(it.text_ru || it.text) + '"></div>';
+    if (it.list !== 'kids') {
+      html += '<div class="field"><label class="l">Категория</label><select id="fCat"><option value="">Без категории</option>' + cats.map((c) => '<option' + (c === it.category ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>';
+    } else {
+      html += '<div class="field"><label class="l">Баллы</label><select id="fPts">' + [1, 2, 3, 5, 10].map((p) => '<option' + (p === (it.points || 1) ? ' selected' : '') + '>' + p + '</option>').join('') + '</select></div>' +
+        '<div class="field sw"><span>Всегда (не исчезает после выполнения)</span><input type="checkbox" id="fAlways"' + (it.always ? ' checked' : '') + '></div>';
+    }
+    html += '</div><button class="bigbtn" id="fSave" type="button">Сохранить</button><button class="bigbtn danger" id="fDel" type="button">Удалить</button>';
+    openSheet('Изменить', html);
+    $('#fSave').onclick = () => {
+      const patch = {};
+      const t = $('#fText').value.trim();
+      if (t && t !== (it.text_ru || it.text)) patch.text = t;
+      if ($('#fCat') && $('#fCat').value !== it.category) patch.category = $('#fCat').value;
+      if ($('#fPts')) patch.points = +$('#fPts').value;
+      if ($('#fAlways')) patch.always = $('#fAlways').checked;
+      closeSheet();
+      change(null, () => api('PATCH', '/api/items/' + it.id, patch));
+    };
+    $('#fDel').onclick = () => { closeSheet(); change(() => { V.items = V.items.filter((i) => i.id !== it.id); }, () => api('DELETE', '/api/items/' + it.id)); };
+  }
+
+  // Один обработчик кликов на всё приложение.
+  document.addEventListener('click', (e) => {
+    if (pressFired) { pressFired = false; e.preventDefault(); return; }
+    const t = e.target;
+
+    const navb = t.closest('#nav button');
+    if (navb) { tab = navb.dataset.tab; storeSet('tab', tab); flipped = false; haptic('select'); window.scrollTo(0, 0); render(); return; }
+
+    const say = t.closest('[data-say]');
+    if (say) { speak(say.dataset.say); return; }
+
+    const rev = t.closest('[data-act="reveal"]');
+    if (rev) {
+      e.stopPropagation();
+      const kind = rev.dataset.kind, id = +rev.dataset.id, key = kind + ':' + id;
+      if (revealed.has(key)) revealed.delete(key);
+      else {
+        revealed.add(key);
+        haptic('select');
+        if (!revealSent.has(key)) {
+          revealSent.add(key);
+          change(null, () => api('POST', '/api/cards', kind === 'i' ? { item_id: id } : { event_id: id }));
+        }
+      }
+      render();
+      return;
+    }
+
+    const act = t.closest('[data-act]');
+    if (act) {
+      const id = +act.dataset.id;
+      switch (act.dataset.act) {
+        case 'toggle': {
+          const it = item(id);
+          if (!it) return;
+          const done = !it.done;
+          haptic('select');
+          change(() => { it.done = done; it.done_at = done ? new Date().toISOString() : null; }, () => api('PATCH', '/api/items/' + id, { done: done }));
+          return;
+        }
+        case 'complete': {
+          const it = item(id);
+          haptic('notify', 'success');
+          toast('+' + ((it && it.points) || 1) + ' ' + V.me.name);
+          change(null, () => api('POST', '/api/items/' + id + '/complete'));
+          return;
+        }
+        case 'delete':
+          change(() => { V.items = V.items.filter((i) => i.id !== id); }, () => api('DELETE', '/api/items/' + id));
+          return;
+        case 'clear': {
+          const list = act.dataset.list;
+          confirmBox('Убрать выполненное из списка?', (ok) => ok && change(() => { V.items = V.items.filter((i) => !(i.list === list && i.done)); }, () => api('POST', '/api/lists/' + list + '/clear-done')));
+          return;
+        }
+        case 'undo':
+          confirmBox('Отменить эти баллы?', (ok) => ok && change(null, () => api('DELETE', '/api/completions/' + id)));
+          return;
+        case 'editEvent':
+          eventSheet(V.events.find((x) => x.id === id));
+          return;
+        case 'delCard':
+          change(() => { V.cards = V.cards.filter((c) => c.id !== id); }, () => api('DELETE', '/api/cards/' + id));
+          return;
+      }
+    }
+
+    const per = t.closest('[data-period]');
+    if (per) { statsPeriod = per.dataset.period; storeSet('statsPeriod', statsPeriod); render(); return; }
+    const mode = t.closest('#evMode button');
+    if (mode) { evMode = mode.dataset.mode; storeSet('evMode', evMode); selDay = null; monthShift = 0; render(); return; }
+    const ms = t.closest('[data-mshift]');
+    if (ms) { monthShift += +ms.dataset.mshift; selDay = null; render(); return; }
+    const day = t.closest('[data-day]');
+    if (day) {
+      const p = day.dataset.day.split('-');
+      selDay = new Date(+p[0], +p[1] - 1, +p[2]);
+      if (evMode !== 'month') { evMode = 'month'; monthShift = (selDay.getFullYear() - new Date().getFullYear()) * 12 + selDay.getMonth() - new Date().getMonth(); }
+      render();
+      return;
+    }
+    if (t.closest('[data-flip]')) { flipped = true; render(); return; }
+    const ans = t.closest('[data-answer]');
+    if (ans) {
+      flipped = false;
+      haptic(ans.dataset.answer === '1' ? 'notify' : 'impact', ans.dataset.answer === '1' ? 'success' : 'light');
+      change(null, () => api('POST', '/api/cards/' + ans.dataset.id + '/answer', { ok: ans.dataset.answer === '1' }));
+      return;
+    }
+  });
+
+  function speak(text) {
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US';
+      u.rate = 0.9;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    } catch (err) { toast('Телефон не умеет озвучивать'); }
+  }
+
+  // ---------- Перетаскивание по категориям ----------
+  let drag = null;
+  let editingInline = false;
+
+  document.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('[data-drag]');
+    if (!h) return;
+    e.preventDefault();
+    const row = h.closest('.item');
+    const rect = row.getBoundingClientRect();
+    const ghost = row.cloneNode(true);
+    ghost.classList.add('ghost');
+    ghost.style.width = rect.width + 'px';
+    ghost.style.left = rect.left + 'px';
+    ghost.style.top = rect.top + 'px';
+    document.body.appendChild(ghost);
+    row.classList.add('dragging-src');
+    document.body.classList.add('dragging');
+    drag = { id: +h.dataset.drag, row: row, ghost: ghost, dy: e.clientY - rect.top, target: null };
+    if (h.setPointerCapture) { try { h.setPointerCapture(e.pointerId); } catch (err) { /* не критично */ } }
+    haptic('impact', 'medium');
+  });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    e.preventDefault();
+    drag.ghost.style.top = (e.clientY - drag.dy) + 'px';
+    if (e.clientY < 80) window.scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - 130) window.scrollBy(0, 14);
+    $$('.drop-before, .drop-after, .drop-into').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-into'));
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const over = el && el.closest('.cat .item:not(.dragging-src)');
+    const sec = el && el.closest('.cat');
+    if (over) {
+      const r = over.getBoundingClientRect();
+      const before = e.clientY < r.top + r.height / 2;
+      over.classList.add(before ? 'drop-before' : 'drop-after');
+      drag.target = { item: over, before: before, cat: over.closest('.cat').dataset.cat };
+    } else if (sec) {
+      sec.classList.add('drop-into');
+      drag.target = { cat: sec.dataset.cat };
+    } else drag.target = null;
+  }, { passive: false });
+
+  function endDrag() {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    d.ghost.remove();
+    d.row.classList.remove('dragging-src');
+    document.body.classList.remove('dragging');
+    $$('.drop-before, .drop-after, .drop-into').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-into'));
+    const it = item(d.id);
+    if (!d.target || !it) { if (needRender) render(); return; }
+    const cat = d.target.cat;
+    // Новый порядок — между соседями в целевой категории.
+    const peers = V.items.filter((i) => i.list === it.list && !i.done && i.category === cat && i.id !== it.id).sort(byOrder);
+    let order;
+    if (d.target.item) {
+      const tid = +d.target.item.dataset.id;
+      const idx = peers.findIndex((p) => p.id === tid);
+      const prev = d.target.before ? peers[idx - 1] : peers[idx];
+      const next = d.target.before ? peers[idx] : peers[idx + 1];
+      if (prev && next) order = (prev.order + next.order) / 2;
+      else if (prev) order = prev.order + 1;
+      else if (next) order = next.order - 1;
+      else order = 1;
+    } else order = peers.length ? peers[peers.length - 1].order + 1 : 1;
+    if (cat === it.category && order === it.order) { render(); return; }
+    haptic('impact', 'light');
+    change(() => { it.category = cat; it.order = order; }, () => api('PATCH', '/api/items/' + it.id, { category: cat, order: order }));
+  }
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+
+  // ---------- Шторка ----------
+  let sheetOnClose = null;
+  function openSheet(title, html, onClose) {
+    $('#sheetTitle').textContent = title;
+    $('#sheetBody').innerHTML = html;
+    $('#sheetBg').hidden = false;
+    sheetOnClose = onClose || null;
+    if (supports('6.1')) tg.BackButton.show();
+  }
+  function closeSheet() {
+    $('#sheetBg').hidden = true;
+    $('#sheetBody').innerHTML = '';
+    if (supports('6.1')) tg.BackButton.hide();
+    const f = sheetOnClose;
+    sheetOnClose = null;
+    if (f) f();
+    if (needRender) render();
+  }
+  $('#sheetClose').onclick = closeSheet;
+  $('#sheetBg').addEventListener('click', (e) => { if (e.target.id === 'sheetBg') closeSheet(); });
+  if (supports('6.1')) tg.BackButton.onClick(closeSheet);
+
+  // ---------- Форма события ----------
+  const PRESETS = [15, 30, 60, 120, 180, 360, 720, 1440, 2880];
+  function presetLabel(m) {
+    if (m % 1440 === 0) return 'за ' + (m / 1440 === 1 ? '1 день' : m / 1440 + ' дня');
+    if (m % 60 === 0) return 'за ' + m / 60 + ' ч';
+    return 'за ' + m + ' мин';
+  }
+  function eventSheet(ev) {
+    const isNew = !ev;
+    const base = selDay || startOfDay(new Date());
+    const e = ev ? JSON.parse(JSON.stringify(ev)) : { title: '', weekly: false, weekday: isoWd(base), date: ymd(base), time: '19:00', car: false, who: [], reminders: [{ on: true, min: 1440 }, { on: false, min: 180 }, { on: false, min: 60 }] };
+    if (!e.date) e.date = ymd(base);
+    if (!e.weekday) e.weekday = isoWd(base);
+    const members = V.members.filter((m) => m.status === 'approved');
+    const remRow = (r, i) => {
+      const opts = PRESETS.indexOf(r.min) >= 0 ? PRESETS : PRESETS.concat([r.min]).sort((a, b) => a - b);
+      return '<div class="rem"><input type="checkbox" data-rem-on="' + i + '"' + (r.on ? ' checked' : '') + '><select data-rem-min="' + i + '">' +
+        opts.map((m) => '<option value="' + m + '"' + (m === r.min ? ' selected' : '') + '>' + presetLabel(m) + '</option>').join('') + '</select></div>';
+    };
+    const html =
+      '<div class="card">' +
+      '<div class="field"><label class="l">Что</label><input type="text" id="eTitle" placeholder="Лошади" value="' + esc(e.title_ru || e.title) + '"></div>' +
+      '<div class="field"><label class="l">Повтор</label><div class="chips" id="eKind"><button type="button" class="chip' + (e.weekly ? '' : ' on') + '" data-weekly="0">Один раз</button><button type="button" class="chip' + (e.weekly ? ' on' : '') + '" data-weekly="1">Каждую неделю</button></div></div>' +
+      '<div class="field" id="eDateF"' + (e.weekly ? ' hidden' : '') + '><label class="l">Дата</label><input type="date" id="eDate" value="' + esc(e.date) + '"></div>' +
+      '<div class="field" id="eWdF"' + (e.weekly ? '' : ' hidden') + '><label class="l">День недели</label><div class="chips" id="eWd">' +
+      [1, 2, 3, 4, 5, 6, 7].map((w) => '<button type="button" class="chip' + (e.weekday === w ? ' on' : '') + '" data-wd="' + w + '">' + WD_FULL[w].slice(0, 2) + '</button>').join('') + '</div></div>' +
+      '<div class="field"><label class="l">Время</label><input type="time" id="eTime" value="' + esc(e.time) + '"></div>' +
+      '<div class="field sw"><span>🚗 Нужна машина</span><input type="checkbox" id="eCar"' + (e.car ? ' checked' : '') + '></div>' +
+      '<div class="field"><label class="l">Кому напоминать (никого не выбрано — всем)</label><div class="chips" id="eWho">' +
+      members.map((m) => '<button type="button" class="chip' + ((e.who || []).indexOf(m.id) >= 0 ? ' on' : '') + '" data-who="' + m.id + '">' + esc(m.name) + '</button>').join('') + '</div></div>' +
+      '<div class="field"><label class="l">Напоминания в боте</label>' + e.reminders.map(remRow).join('') + '</div>' +
+      '</div>' +
+      '<button class="bigbtn" id="eSave" type="button">Сохранить</button>' +
+      (isNew ? '' : '<button class="bigbtn danger" id="eDel" type="button">Удалить событие</button>');
+    openSheet(isNew ? 'Новое событие' : 'Событие', html);
+
+    $('#eKind').onclick = (x) => {
+      const b = x.target.closest('[data-weekly]');
+      if (!b) return;
+      e.weekly = b.dataset.weekly === '1';
+      $$('#eKind .chip').forEach((c) => c.classList.toggle('on', c === b));
+      $('#eDateF').hidden = e.weekly;
+      $('#eWdF').hidden = !e.weekly;
+    };
+    $('#eWd').onclick = (x) => {
+      const b = x.target.closest('[data-wd]');
+      if (!b) return;
+      e.weekday = +b.dataset.wd;
+      $$('#eWd .chip').forEach((c) => c.classList.toggle('on', c === b));
+    };
+    $('#eWho').onclick = (x) => {
+      const b = x.target.closest('[data-who]');
+      if (!b) return;
+      b.classList.toggle('on');
+    };
+    $('#eSave').onclick = () => {
+      const body = {
+        title: $('#eTitle').value.trim(), weekly: e.weekly, weekday: e.weekday, date: $('#eDate').value, time: $('#eTime').value,
+        car: $('#eCar').checked, who: $$('#eWho .chip.on').map((c) => +c.dataset.who),
+        reminders: [0, 1, 2].map((i) => ({ on: $('[data-rem-on="' + i + '"]').checked, min: +$('[data-rem-min="' + i + '"]').value })),
+      };
+      if (!body.title) { toast('Напиши, что за событие'); return; }
+      if (!body.time) { toast('Укажи время'); return; }
+      if (!body.weekly && !body.date) { toast('Укажи дату'); return; }
+      closeSheet();
+      change(null, () => (isNew ? api('POST', '/api/events', body) : api('PUT', '/api/events/' + ev.id, body)));
+    };
+    if (!isNew) {
+      $('#eDel').onclick = () => confirmBox('Удалить событие?', (ok) => {
+        if (!ok) return;
+        closeSheet();
+        change(() => { V.events = V.events.filter((x) => x.id !== ev.id); }, () => api('DELETE', '/api/events/' + ev.id));
+      });
+    }
+  }
+  $('#addEvent').onclick = () => eventSheet(null);
+
+  // ---------- Настройки ----------
+  let settingsCatList = 'shop';
+  let verPoll = null;
+  function openSettings() {
+    openSheet('Настройки', '<div id="setBody"></div>', () => { if (verPoll) clearInterval(verPoll); verPoll = null; });
+    renderSettings();
+    load(true); // свежие данные: вдруг кто-то только что попросил доступ
+    if (V.me.admin) checkVersion();
+  }
+  $('#openSettings').onclick = openSettings;
+  if (supports('7.0')) { tg.SettingsButton.show(); tg.SettingsButton.onClick(openSettings); }
+
+  function renderSettings() {
+    const box = $('#setBody');
+    if (!box) return;
+    const m = V.me;
+    let html = '<div class="sec"><h2>Я — ' + esc(m.name) + '</h2></div><div class="card">' +
+      '<div class="field sw"><span>Уведомления о новых покупках и делах<br><span class="small">пачкой, через 10 минут после последнего добавления</span></span><input type="checkbox" id="sNotify"' + (m.notify ? ' checked' : '') + '></div>' +
+      '<div class="field">' + (m.can_message ? '<span class="small">✓ Бот может присылать тебе сообщения</span>' : '<span class="small">Бот пока не может тебе писать.</span> <button class="linkbtn" type="button" id="sAllow">Разрешить</button>') + '</div>' +
+      '</div>';
+
+    html += '<div class="sec"><h2>Семья</h2></div><div class="card">' + V.members.map((x) => {
+      let badges = '';
+      if (x.admin) badges += ' <span class="badge">админ</span>';
+      if (x.status === 'pending') badges += ' <span class="badge w">ждёт доступа</span>';
+      if (x.status === 'denied') badges += ' <span class="badge w">нет доступа</span>';
+      let btns = '';
+      if (m.admin && x.id !== m.id && !x.fixed) {
+        if (x.status === 'pending') btns = '<button class="linkbtn" data-mem="' + x.id + '" data-set="approve">Разрешить</button> <button class="linkbtn danger" data-mem="' + x.id + '" data-set="deny">Отклонить</button>';
+        else if (x.status === 'approved') btns = '<button class="linkbtn" data-mem="' + x.id + '" data-set="' + (x.admin ? 'unadmin' : 'admin') + '">' + (x.admin ? 'Снять админа' : 'Сделать админом') + '</button> <button class="linkbtn danger" data-mem="' + x.id + '" data-set="deny">Убрать</button>';
+        else btns = '<button class="linkbtn" data-mem="' + x.id + '" data-set="approve">Вернуть доступ</button>';
+      }
+      return '<div class="mem"><div class="n">' + esc(x.name) + (x.username ? ' <span class="small">@' + esc(x.username) + '</span>' : '') + badges + '</div>' + btns + '</div>';
+    }).join('') + '</div>';
+    html += '<p class="hint">Новые люди открывают бота и жмут «Запросить доступ» — администраторам придёт сообщение с кнопками.</p>';
+
+    const cats = V.categories[settingsCatList] || [];
+    html += '<div class="sec"><h2>Категории</h2></div><div class="card"><div class="seg" id="sCatList">' +
+      Object.keys(LISTS).map((l) => '<button type="button" data-catlist="' + l + '" class="' + (settingsCatList === l ? 'on' : '') + '">' + LISTS[l] + '</button>').join('') + '</div>' +
+      cats.map((c, i) => '<div class="mem"><div class="n">' + esc(c) + '</div>' +
+        (i > 0 ? '<button class="linkbtn" data-cat-op="up" data-name="' + esc(c) + '">↑</button> ' : '') +
+        '<button class="linkbtn" data-cat-op="rename" data-name="' + esc(c) + '">Переименовать</button> <button class="linkbtn danger" data-cat-op="delete" data-name="' + esc(c) + '">×</button></div>').join('') +
+      '<form class="add" id="sCatAdd"><input type="text" placeholder="Новая категория" maxlength="30"><button class="addbtn" type="submit">+</button></form></div>';
+
+    html += '<div class="sec"><h2>Перевод</h2></div><div class="card"><div class="field small">' +
+      (V.translator ? 'Переводит ' + esc(V.translator) + ' (бесплатно, есть дневной лимит). Если лимит кончится — позиции переведутся позже сами.' : 'Перевод выключен на сервере.') + '</div></div>';
+
+    if (m.admin) html += '<div class="sec"><h2>Версия</h2></div><div class="card" id="sVer"><div class="field small">Проверяю…</div></div>';
+    box.innerHTML = html;
+
+    $('#sNotify').onchange = (x) => change(null, () => api('POST', '/api/me', { notify: x.target.checked }));
+    if ($('#sAllow')) $('#sAllow').onclick = allowWrite;
+    box.onclick = (x) => {
+      const mb = x.target.closest('[data-mem]');
+      if (mb) {
+        const id = +mb.dataset.mem, s = mb.dataset.set;
+        const body = s === 'approve' ? { status: 'approved' } : s === 'deny' ? { status: 'denied' } : { admin: s === 'admin' };
+        const go = () => change(null, () => api('POST', '/api/members/' + id, body)).then(renderSettings);
+        if (s === 'deny') confirmBox('Закрыть доступ этому человеку?', (ok) => ok && go()); else go();
+        return;
+      }
+      const cl = x.target.closest('[data-catlist]');
+      if (cl) { settingsCatList = cl.dataset.catlist; renderSettings(); return; }
+      const op = x.target.closest('[data-cat-op]');
+      if (op) {
+        const name = op.dataset.name, kind = op.dataset.catOp;
+        if (kind === 'rename') {
+          const row = op.closest('.mem');
+          row.innerHTML = '<form class="add" style="width:100%;padding:0"><input type="text" value="' + esc(name) + '" maxlength="30"><button class="addbtn" type="submit">✓</button></form>';
+          const f = $('form', row);
+          $('input', f).focus();
+          f.onsubmit = (ev) => {
+            ev.preventDefault();
+            const nn = $('input', f).value.trim();
+            if (!nn || nn === name) { renderSettings(); return; }
+            change(null, () => api('POST', '/api/categories', { list: settingsCatList, op: 'rename', name: name, new_name: nn })).then(renderSettings);
+          };
+          return;
+        }
+        const go = () => change(null, () => api('POST', '/api/categories', { list: settingsCatList, op: kind, name: name })).then(renderSettings);
+        if (kind === 'delete') confirmBox('Удалить категорию «' + name + '»? Позиции из неё станут «без категории».', (ok) => ok && go()); else go();
+        return;
+      }
+      if (x.target.closest('#sCheck')) { checkVersion(true); return; }
+      if (x.target.closest('#sUpdate')) {
+        confirmBox('Обновить сервер с GitHub? Приложение будет недоступно около минуты.', (ok) => {
+          if (!ok) return;
+          api('POST', '/api/admin/update').then((v) => { renderVersion(v); toast('Запрос отправлен — сервер обновится в течение пары минут'); startVerPoll(v.commit); }).catch(handleError);
+        });
+      }
+    };
+    $('#sCatAdd').onsubmit = (x) => {
+      x.preventDefault();
+      const inp = $('input', x.target);
+      const name = inp.value.trim();
+      if (!name) return;
+      change(null, () => api('POST', '/api/categories', { list: settingsCatList, op: 'add', name: name })).then(renderSettings);
+    };
+  }
+
+  function checkVersion() { api('GET', '/api/admin/version').then(renderVersion).catch(() => { const b = $('#sVer'); if (b) b.innerHTML = '<div class="field small">Не удалось узнать версию</div>'; }); }
+  function renderVersion(v) {
+    const b = $('#sVer');
+    if (!b) return;
+    const fresh = v.latest && v.commit && v.latest.indexOf(v.commit) === 0;
+    let st = '';
+    if (v.requested) st = 'Обновление запрошено — ждём, пока сервер его подхватит.';
+    else if (v.status) st = 'Последнее обновление: ' + esc(v.status);
+    b.innerHTML = '<div class="field"><div>Сейчас: <span class="mono">' + esc(v.commit) + '</span>' +
+      (v.latest ? ' · на GitHub: <span class="mono">' + esc(v.latest) + '</span>' + (fresh ? ' <span class="badge">актуально</span>' : ' <span class="badge w">есть новее</span>') : '') + '</div>' +
+      (st ? '<div class="small" style="margin-top:4px">' + st + '</div>' : '') +
+      (v.enabled ? '' : '<div class="small" style="margin-top:4px">Кнопка не настроена на сервере (нет папки control) — см. README.</div>') + '</div>' +
+      '<div class="field"><button class="linkbtn" id="sCheck" type="button">Проверить</button> &nbsp; <button class="linkbtn" id="sUpdate" type="button"' + (v.enabled ? '' : ' disabled') + '>Обновить с GitHub</button></div>';
+  }
+  function startVerPoll(oldCommit) {
+    if (verPoll) clearInterval(verPoll);
+    verPoll = setInterval(() => {
+      api('GET', '/api/admin/version').then((v) => {
+        renderVersion(v);
+        if (v.commit !== oldCommit) {
+          clearInterval(verPoll); verPoll = null;
+          toast('Сервер обновлён — перезагружаю');
+          setTimeout(() => location.reload(), 1200);
+        }
+      }).catch(() => { /* сервер перезапускается */ });
+    }, 5000);
+  }
+
+  // Разрешить боту писать мне (нужно для уведомлений и напоминаний).
+  function allowWrite() {
+    if (!supports('6.9')) { toast('Открой чат с ботом и нажми «Start»'); return; }
+    tg.requestWriteAccess((ok) => {
+      if (!ok) return;
+      change(null, () => api('POST', '/api/me', { can_message: true })).then(() => { renderSettings(); });
+    });
+  }
+  $('#allowWrite').onclick = allowWrite;
+
+  // =====================================================================
+  // Старт и доступ
+  // =====================================================================
+  let pendingPoll = null;
+  function boot() {
+    show('loading');
+    api('GET', '/api/me').then((m) => {
+      me = m;
+      if (pendingPoll) { clearInterval(pendingPoll); pendingPoll = null; }
+      if (m.status === 'approved') {
+        return api('GET', '/api/state').then((v) => { show('app'); apply(v); startPolling(); });
+      }
+      if (m.status === 'pending') { show('pending'); pendingPoll = setInterval(recheck, 5000); return; }
+      if (m.status === 'denied') { show('denied'); return; }
+      $('#naHello').textContent = m.name ? 'Привет, ' + m.name + '!' : '';
+      $('#naId').textContent = m.id;
+      show('noaccess');
+    }).catch(handleError);
+  }
+  function recheck() {
+    api('GET', '/api/me').then((m) => { if (m.status !== 'pending') boot(); }).catch(() => {});
+  }
+  $('#naRequest').onclick = () => {
+    const send = (can) => api('POST', '/api/access/request', { can_message: !!can }).then(() => boot()).catch(handleError);
+    // Сначала просим разрешить боту писать — чтобы сообщить об одобрении.
+    if (supports('6.9')) tg.requestWriteAccess((ok) => send(ok));
+    else send(false);
+  };
+  $('#retry').onclick = boot;
+  boot();
 })();
 </script>
 </body>

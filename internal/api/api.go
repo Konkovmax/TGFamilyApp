@@ -1,4 +1,4 @@
-// Package api — HTTP-обработчики: проверка пользователя и операции со списком.
+// Package api — HTTP-обработчики: проверка пользователя и вызов методов app.App.
 package api
 
 import (
@@ -9,42 +9,64 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Konkovmax/TGFamilyApp/internal/app"
 	"github.com/Konkovmax/TGFamilyApp/internal/auth"
-	"github.com/Konkovmax/TGFamilyApp/internal/store"
+	"github.com/Konkovmax/TGFamilyApp/internal/state"
 )
 
-// Server связывает хранилище, проверку initData и список разрешённых пользователей.
+// Server — HTTP-слой.
 type Server struct {
-	Store     *store.Store
+	App       *app.App
 	Validator *auth.Validator
-	Allowed   map[int64]bool
 	// DevUser — только для запуска на своём компьютере без Telegram.
-	// Если задан, запросы без initData считаются запросами от этого пользователя.
 	DevUser *auth.User
 	Log     *slog.Logger
 }
 
-// Routes собирает все маршруты. static отдаёт страницу приложения.
+// Routes собирает маршруты. static отдаёт страницу приложения.
 func (s *Server) Routes(static http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", noCache(static))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 
-	mux.HandleFunc("GET /api/me", s.withUser(false, s.me))
-	mux.HandleFunc("GET /api/items", s.withUser(true, s.list))
-	mux.HandleFunc("POST /api/items", s.withUser(true, s.add))
-	mux.HandleFunc("PATCH /api/items/{id}", s.withUser(true, s.setDone))
-	mux.HandleFunc("DELETE /api/items/{id}", s.withUser(true, s.delete))
-	mux.HandleFunc("POST /api/items/clear-done", s.withUser(true, s.clearDone))
+	// Доступно всем с верной подписью Telegram — чтобы попросить доступ.
+	mux.HandleFunc("GET /api/me", s.user(false, s.me))
+	mux.HandleFunc("POST /api/access/request", s.user(false, s.requestAccess))
+
+	// Только участникам с доступом.
+	mux.HandleFunc("GET /api/state", s.user(true, s.state))
+	mux.HandleFunc("POST /api/me", s.user(true, s.mySettings))
+	mux.HandleFunc("POST /api/items", s.user(true, s.addItems))
+	mux.HandleFunc("PATCH /api/items/{id}", s.user(true, s.updateItem))
+	mux.HandleFunc("DELETE /api/items/{id}", s.user(true, s.deleteItem))
+	mux.HandleFunc("POST /api/items/{id}/complete", s.user(true, s.complete))
+	mux.HandleFunc("POST /api/lists/{list}/clear-done", s.user(true, s.clearDone))
+	mux.HandleFunc("DELETE /api/completions/{id}", s.user(true, s.deleteCompletion))
+	mux.HandleFunc("POST /api/categories", s.user(true, s.category))
+	mux.HandleFunc("POST /api/events", s.user(true, s.saveEvent))
+	mux.HandleFunc("PUT /api/events/{id}", s.user(true, s.saveEvent))
+	mux.HandleFunc("DELETE /api/events/{id}", s.user(true, s.deleteEvent))
+	mux.HandleFunc("POST /api/cards", s.user(true, s.reveal))
+	mux.HandleFunc("POST /api/cards/{id}/answer", s.user(true, s.answerCard))
+	mux.HandleFunc("DELETE /api/cards/{id}", s.user(true, s.deleteCard))
+
+	// Только администраторам.
+	mux.HandleFunc("POST /api/members/{id}", s.user(true, s.setMember))
+	mux.HandleFunc("GET /api/admin/version", s.user(true, s.version))
+	mux.HandleFunc("POST /api/admin/update", s.user(true, s.requestUpdate))
 	return mux
 }
 
-type handler func(w http.ResponseWriter, r *http.Request, u auth.User)
+type ctxUser struct {
+	tg     auth.User
+	member state.Member
+}
 
-// withUser достаёт пользователя из заголовка "Authorization: tma <initData>" и проверяет его.
-// mustBeAllowed=false — для /api/me: туда пускаем всех с верной подписью,
-// чтобы человек без доступа увидел свой ID.
-func (s *Server) withUser(mustBeAllowed bool, h handler) http.HandlerFunc {
+type handler func(w http.ResponseWriter, r *http.Request, u ctxUser)
+
+// user проверяет initData из заголовка "Authorization: tma <initData>".
+// approved=true — пускаем только участников с доступом.
+func (s *Server) user(approved bool, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "tma ")
 		var u auth.User
@@ -67,98 +89,236 @@ func (s *Server) withUser(mustBeAllowed bool, h handler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "no_init_data")
 			return
 		}
-
-		if mustBeAllowed && !s.Allowed[u.ID] {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "not_allowed", "user_id": u.ID})
+		m, err := s.App.Touch(u)
+		if err != nil {
+			s.fail(w, err)
 			return
 		}
-		h(w, r, u)
+		if approved && m.Status != state.StatusApproved {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "not_allowed", "user_id": u.ID, "status": m.Status})
+			return
+		}
+		h(w, r, ctxUser{tg: u, member: m})
 	}
 }
 
-type listResponse struct {
-	Rev   int64        `json:"rev"`
-	Items []store.Item `json:"items"`
-}
+// ---------- Вход и доступ ----------
 
-func (s *Server) me(w http.ResponseWriter, _ *http.Request, u auth.User) {
+func (s *Server) me(w http.ResponseWriter, _ *http.Request, u ctxUser) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":      u.ID,
-		"name":    displayName(u),
-		"allowed": s.Allowed[u.ID],
+		"id": u.member.ID, "name": u.member.Name, "status": u.member.Status, "admin": u.member.Admin,
 	})
 }
 
-func (s *Server) list(w http.ResponseWriter, _ *http.Request, _ auth.User) {
-	rev, items := s.Store.List()
-	writeJSON(w, http.StatusOK, listResponse{Rev: rev, Items: items})
-}
-
-func (s *Server) add(w http.ResponseWriter, r *http.Request, u auth.User) {
+func (s *Server) requestAccess(w http.ResponseWriter, r *http.Request, u ctxUser) {
 	var body struct {
-		Texts []string `json:"texts"`
+		CanMessage bool `json:"can_message"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	rev, items, err := s.Store.Add(body.Texts, u.ID, displayName(u))
-	s.respond(w, rev, items, err)
-}
-
-func (s *Server) setDone(w http.ResponseWriter, r *http.Request, _ auth.User) {
-	id, ok := pathID(w, r)
-	if !ok {
+	m, err := s.App.RequestAccess(r.Context(), u.tg, body.CanMessage)
+	if err != nil {
+		s.fail(w, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": m.ID, "name": m.Name, "status": m.Status, "admin": m.Admin})
+}
+
+// ---------- Состояние ----------
+
+func (s *Server) state(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	// Если у страницы уже эта версия — отвечаем коротко, без данных.
+	if rev, err := strconv.ParseInt(r.URL.Query().Get("rev"), 10, 64); err == nil && rev == s.App.Rev() {
+		writeJSON(w, http.StatusOK, map[string]any{"rev": rev, "same": true})
+		return
+	}
+	s.view(w, u)
+}
+
+func (s *Server) view(w http.ResponseWriter, u ctxUser) {
+	v, err := s.App.ViewFor(u.member.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// done — общий ответ на изменения: ошибка или свежее состояние.
+func (s *Server) done(w http.ResponseWriter, u ctxUser, err error) {
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.view(w, u)
+}
+
+func (s *Server) mySettings(w http.ResponseWriter, r *http.Request, u ctxUser) {
 	var body struct {
-		Done bool `json:"done"`
+		Notify     *bool `json:"notify"`
+		CanMessage *bool `json:"can_message"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	rev, items, err := s.Store.SetDone(id, body.Done)
-	s.respond(w, rev, items, err)
+	s.done(w, u, s.App.SetMySettings(u.member.ID, body.Notify, body.CanMessage))
 }
 
-func (s *Server) delete(w http.ResponseWriter, r *http.Request, _ auth.User) {
-	id, ok := pathID(w, r)
-	if !ok {
+// ---------- Списки ----------
+
+func (s *Server) addItems(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body app.AddReq
+	if !readJSON(w, r, &body) {
 		return
 	}
-	rev, items, err := s.Store.Delete(id)
-	s.respond(w, rev, items, err)
+	_, err := s.App.AddItems(r.Context(), u.member, body)
+	s.done(w, u, err)
 }
 
-func (s *Server) clearDone(w http.ResponseWriter, _ *http.Request, _ auth.User) {
-	rev, items, err := s.Store.ClearDone()
-	s.respond(w, rev, items, err)
+func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	id, ok := pathID(w, r)
+	var body app.ItemPatch
+	if !ok || !readJSON(w, r, &body) {
+		return
+	}
+	s.done(w, u, s.App.UpdateItem(r.Context(), id, body))
 }
 
-// respond отдаёт весь список после изменения — страница просто заменяет своё состояние.
-func (s *Server) respond(w http.ResponseWriter, rev int64, items []store.Item, err error) {
+func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if id, ok := pathID(w, r); ok {
+		s.done(w, u, s.App.DeleteItem(id))
+	}
+}
+
+func (s *Server) complete(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if id, ok := pathID(w, r); ok {
+		s.done(w, u, s.App.Complete(u.member, id))
+	}
+}
+
+func (s *Server) clearDone(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	s.done(w, u, s.App.ClearDone(r.PathValue("list")))
+}
+
+func (s *Server) deleteCompletion(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if id, ok := pathID(w, r); ok {
+		s.done(w, u, s.App.DeleteCompletion(u.member, id))
+	}
+}
+
+func (s *Server) category(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body app.CategoryReq
+	if readJSON(w, r, &body) {
+		s.done(w, u, s.App.Category(body))
+	}
+}
+
+// ---------- События ----------
+
+func (s *Server) saveEvent(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var id int64
+	if r.Method == http.MethodPut {
+		var ok bool
+		if id, ok = pathID(w, r); !ok {
+			return
+		}
+	}
+	var body app.EventReq
+	if !readJSON(w, r, &body) {
+		return
+	}
+	_, err := s.App.SaveEvent(r.Context(), u.member, id, body)
+	s.done(w, u, err)
+}
+
+func (s *Server) deleteEvent(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if id, ok := pathID(w, r); ok {
+		s.done(w, u, s.App.DeleteEvent(id))
+	}
+}
+
+// ---------- Карточки ----------
+
+func (s *Server) reveal(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body struct {
+		ItemID  int64 `json:"item_id"`
+		EventID int64 `json:"event_id"`
+	}
+	if readJSON(w, r, &body) {
+		s.done(w, u, s.App.Reveal(u.member, body.ItemID, body.EventID))
+	}
+}
+
+func (s *Server) answerCard(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	id, ok := pathID(w, r)
+	var body struct {
+		OK bool `json:"ok"`
+	}
+	if ok && readJSON(w, r, &body) {
+		s.done(w, u, s.App.AnswerCard(u.member, id, body.OK))
+	}
+}
+
+func (s *Server) deleteCard(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if id, ok := pathID(w, r); ok {
+		s.done(w, u, s.App.DeleteCard(u.member, id))
+	}
+}
+
+// ---------- Администратор ----------
+
+func (s *Server) setMember(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	id, ok := pathID(w, r)
+	var body struct {
+		Status *state.Status `json:"status"`
+		Admin  *bool         `json:"admin"`
+	}
+	if !ok || !readJSON(w, r, &body) {
+		return
+	}
+	// Одобрение через приложение идёт тем же путём, что и кнопка в боте.
+	if body.Status != nil && body.Admin == nil {
+		m := s.App.Member(id)
+		if m != nil && m.Status == state.StatusPending {
+			_, err := s.App.Decide(r.Context(), u.member.ID, id, *body.Status == state.StatusApproved)
+			s.done(w, u, err)
+			return
+		}
+	}
+	s.done(w, u, s.App.SetMember(u.member.ID, id, body.Status, body.Admin))
+}
+
+func (s *Server) version(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if !u.member.Admin {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.App.Version(r.Context()))
+}
+
+func (s *Server) requestUpdate(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if err := s.App.RequestUpdate(u.member); err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.App.Version(r.Context()))
+}
+
+// ---------- Помощники ----------
+
+func (s *Server) fail(w http.ResponseWriter, err error) {
 	switch {
-	case err == nil:
-		writeJSON(w, http.StatusOK, listResponse{Rev: rev, Items: items})
-	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not_found")
-	case errors.Is(err, store.ErrEmpty):
-		writeError(w, http.StatusBadRequest, "empty")
-	case errors.Is(err, store.ErrTooMany):
-		writeError(w, http.StatusBadRequest, "too_many")
+	case errors.Is(err, state.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": err.Error()})
+	case errors.Is(err, state.ErrForbidden):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "message": err.Error()})
+	case errors.Is(err, state.ErrEmpty), errors.Is(err, state.ErrInvalid):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid", "message": err.Error()})
 	default:
-		s.Log.Error("ошибка хранилища", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal")
+		s.Log.Error("ошибка", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal", "message": err.Error()})
 	}
-}
-
-func displayName(u auth.User) string {
-	if u.FirstName != "" {
-		return u.FirstName
-	}
-	if u.Username != "" {
-		return "@" + u.Username
-	}
-	return "ID " + strconv.FormatInt(u.ID, 10)
 }
 
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -171,7 +331,7 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_json")
 		return false
