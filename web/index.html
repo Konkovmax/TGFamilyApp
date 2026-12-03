@@ -179,6 +179,44 @@
   .screen p { color: var(--hint); margin: 0 0 12px; }
   .idbox { display: inline-block; margin: 4px 0 14px; padding: 9px 16px; border-radius: 10px; background: var(--card); font: 600 19px/1 var(--mono); user-select: all; }
 
+  /* Цвета категорий */
+  .cath { display: flex; align-items: center; gap: 7px; }
+  .cico { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font-size: 14px; text-transform: none; }
+  .cat .card { transition: box-shadow 0.2s; }
+  .catdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .lbname .catdot { width: 8px; height: 8px; }
+
+  /* Анимации (выключаются, если в системе включено «уменьшить движение») */
+  @media (prefers-reduced-motion: no-preference) {
+    .appear { animation: appear 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    @keyframes appear { from { opacity: 0; transform: translateY(-10px) scale(0.97); } to { opacity: 1; transform: none; } }
+    .tab-in { animation: tabin 0.24s ease-out both; }
+    @keyframes tabin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .checking .check, .checking .do { animation: pop 0.3s ease-out; }
+    @keyframes pop { 50% { transform: scale(1.3); } }
+    .removing { animation: collapse 0.26s ease-in forwards; overflow: hidden; }
+    @keyframes collapse { from { max-height: 120px; } to { opacity: 0; transform: translateX(40px); max-height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; } }
+    .nav button.on .e { animation: bounce 0.4s ease-out; }
+    @keyframes bounce { 40% { transform: translateY(-5px) scale(1.15); } }
+    .float { animation: floatup 0.95s ease-out forwards; }
+    @keyframes floatup { from { opacity: 1; transform: translate(-50%, 0) scale(1); } to { opacity: 0; transform: translate(-50%, -70px) scale(1.5); } }
+    .bar { transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .flash-inner { transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .ru { animation: appear 0.25s ease-out both; }
+    .addbtn:active, .do:active, .check:active { transform: scale(0.9); }
+  }
+  .checking .check { background: var(--btn); border-color: var(--btn); }
+  .checking .txt { text-decoration: line-through; color: var(--hint); }
+  .float { position: fixed; z-index: 70; pointer-events: none; font-weight: 800; font-size: 22px; color: var(--btn); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.15); }
+  .flash { perspective: 900px; }
+  .flash-inner { position: relative; height: 150px; transform-style: preserve-3d; }
+  .flash.flipped .flash-inner { transform: rotateY(180deg); }
+  .face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  .face.back { transform: rotateY(180deg); }
+  .face .small-en { color: var(--hint); font-size: 15px; margin-bottom: 6px; }
+  .face .big-ru { font-size: 26px; font-weight: 600; color: var(--btn); word-break: break-word; }
+  .word .w1 { cursor: pointer; }
+
   #toast { position: fixed; left: 50%; bottom: calc(86px + var(--bottom-inset)); transform: translate(-50%, 20px); background: rgba(30, 30, 30, 0.92); color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 14px; max-width: calc(100% - 32px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 60; text-align: center; }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
@@ -472,18 +510,27 @@
   // =====================================================================
   // Отрисовка
   // =====================================================================
+  let lastTab = null;
   function render() {
     if (!V) return;
     needRender = false;
     $('#title').textContent = TITLES[tab];
     $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     $$('.tab').forEach((s) => { s.hidden = s.id !== 'tab-' + tab; });
+    if (lastTab !== tab) {
+      const sec = $('#tab-' + tab);
+      sec.classList.remove('tab-in');
+      void sec.offsetWidth; // перезапустить анимацию
+      sec.classList.add('tab-in');
+      lastTab = tab;
+    }
     $('#notifyBanner').hidden = !(V.me.notify && !V.me.can_message && (tab === 'shop' || tab === 'events'));
     fillCategorySelects();
     if (tab === 'shop' || tab === 'todo') renderList(tab);
     else if (tab === 'kids') renderKids();
     else if (tab === 'events') renderEvents();
     else renderWords();
+    rememberSeen();
   }
 
   function memberName(id) {
@@ -521,7 +568,7 @@
     const who = it.added_by !== V.me.id && it.added_name ? esc(it.added_name) : '';
     let meta = who;
     if (it.list === 'kids') meta = (it.always ? '∞ всегда' : '') + (who ? (it.always ? ' · ' : '') + who : '');
-    let html = '<div class="item' + (it.done ? ' done' : '') + '" data-id="' + it.id + '" data-order="' + it.order + '">';
+    let html = '<div class="item' + (it.done ? ' done' : '') + (isNew('i' + it.id) ? ' appear' : '') + '" data-id="' + it.id + '" data-order="' + it.order + '">';
     if (it.list === 'kids' && !it.done) html += '<button class="do" type="button" data-act="complete" data-id="' + it.id + '" aria-label="Сделано">✓</button>';
     else html += '<button class="check" type="button" data-act="toggle" data-id="' + it.id + '" aria-label="Отметить">' + (it.done ? '✓' : '') + '</button>';
     html += '<div class="body" data-act="reveal" data-kind="i" data-id="' + it.id + '">' + textBlock('i', it.id, it.text, it.text_ru, it.pending, meta) + '</div>';
@@ -533,6 +580,38 @@
 
   const byOrder = (a, b) => (a.order - b.order) || (a.id - b.id);
 
+  // ---------- Цвета и значки категорий ----------
+  const PALETTE = ['#2f80ed', '#2fa84f', '#e07b00', '#a24bd6', '#e5446d', '#1b9aaa', '#5856d6', '#9a7b4f'];
+  const KNOWN = {
+    'Продукты': ['#2fa84f', '🥦'], 'Хозтовары': ['#1b9aaa', '🧽'], 'Аптека': ['#e5446d', '💊'], 'Другое': ['#9a7b4f', '📦'],
+    'Дом': ['#e07b00', '🏠'], 'Машина': ['#5856d6', '🚗'], 'Документы': ['#a24bd6', '📄'],
+  };
+  function catStyle(list, name) {
+    if (!name) return { color: '#8e8e93', icon: '📥' };
+    if (KNOWN[name]) return { color: KNOWN[name][0], icon: KNOWN[name][1] };
+    const idx = (V.categories[list] || []).indexOf(name);
+    return { color: PALETTE[(idx < 0 ? 0 : idx) % PALETTE.length], icon: name.charAt(0).toUpperCase() };
+  }
+  function rgba(hex, a) {
+    const n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+  function memberColor(id) {
+    const idx = (V.members || []).findIndex((m) => m.id === id);
+    return PALETTE[(idx < 0 ? id : idx) % PALETTE.length];
+  }
+
+  // ---------- Что новое: такие строки появляются с анимацией ----------
+  const seen = new Set();
+  let seenReady = false;
+  const isNew = (key) => seenReady && !seen.has(key);
+  function rememberSeen() {
+    V.items.forEach((i) => seen.add('i' + i.id));
+    V.events.forEach((e) => seen.add('e' + e.id));
+    V.completions.forEach((c) => seen.add('c' + c.id));
+    seenReady = true;
+  }
+
   function renderList(list) {
     const items = V.items.filter((i) => i.list === list);
     const todo = items.filter((i) => !i.done);
@@ -542,9 +621,11 @@
     if (!items.length) html += '<div class="empty">' + (list === 'shop' ? 'Список пуст. Напиши, что купить — можно сразу несколько через запятую.' : 'Дел пока нет.') + '</div>';
     cats.forEach((c) => {
       const inCat = todo.filter((i) => i.category === c).sort(byOrder);
+      const cs = catStyle(list, c);
       html += '<div class="cat' + (inCat.length ? '' : ' empty') + '" data-cat="' + esc(c) + '">' +
-        '<div class="sec"><h2>' + esc(c || 'Без категории') + (inCat.length ? ' · ' + inCat.length : '') + '</h2></div>' +
-        '<div class="card">' + inCat.map((i) => itemRow(i, { drag: true })).join('') + '</div></div>';
+        '<div class="sec"><h2 class="cath" style="color:' + cs.color + '"><span class="cico" style="background:' + rgba(cs.color, 0.16) + '">' + esc(cs.icon) + '</span>' +
+        esc(c || 'Без категории') + (inCat.length ? ' · ' + inCat.length : '') + '</h2></div>' +
+        '<div class="card" style="box-shadow: inset 4px 0 0 ' + cs.color + '">' + inCat.map((i) => itemRow(i, { drag: true })).join('') + '</div></div>';
     });
     if (done.length) {
       html += '<div class="sec"><h2>' + (list === 'shop' ? 'Куплено' : 'Сделано') + ' · ' + done.length + '</h2>' +
@@ -556,6 +637,7 @@
 
   // ---------- Дети ----------
   let statsPeriod = storeGet('statsPeriod', 'week');
+  const lastBar = {};
 
   function periodStart(p) {
     const now = new Date();
@@ -573,13 +655,18 @@
     rows.sort((a, b) => b.p - a.p);
     const max = Math.max(1, ...rows.map((r) => r.p));
     const medals = ['🥇', '🥈', '🥉'];
+    const width = (p) => Math.max(2, Math.round(p / max * 100));
     $('#kids-board').innerHTML =
       '<div class="seg" data-stats>' +
       [['week', 'Неделя'], ['month', 'Месяц'], ['all', 'Всё время']].map((p) => '<button type="button" data-period="' + p[0] + '" class="' + (statsPeriod === p[0] ? 'on' : '') + '">' + p[1] + '</button>').join('') +
       '</div><div class="lb">' +
-      (rows.some((r) => r.p > 0) ? rows.map((r, i) => '<div class="lbrow"><span>' + (r.p > 0 && i < 3 ? medals[i] : '') + '</span><div><div class="lbname">' + esc(r.name) + '</div><div class="bar" style="width:' + Math.round(r.p / max * 100) + '%"></div></div><span class="lbpts">' + r.p + '</span></div>').join('')
+      (rows.some((r) => r.p > 0) ? rows.map((r, i) => '<div class="lbrow"><span>' + (r.p > 0 && i < 3 ? medals[i] : '') + '</span><div><div class="lbname"><span class="catdot" style="background:' + memberColor(r.id) + '"></span>' + esc(r.name) + '</div>' +
+        '<div class="bar" data-w="' + width(r.p) + '" data-key="' + statsPeriod + ':' + r.id + '" style="background:' + memberColor(r.id) + ';width:' + (lastBar[statsPeriod + ':' + r.id] != null ? lastBar[statsPeriod + ':' + r.id] : 0) + '%"></div></div><span class="lbpts">' + r.p + '</span></div>').join('')
         : '<div class="empty">Пока никто не набрал баллов за этот период.</div>') +
       '</div>';
+
+    // Полоски растут от прошлого значения к новому.
+    requestAnimationFrame(() => requestAnimationFrame(() => $$('#kids-board .bar').forEach((b) => { b.style.width = b.dataset.w + '%'; lastBar[b.dataset.key] = +b.dataset.w; })));
 
     const items = V.items.filter((i) => i.list === 'kids');
     const open = items.filter((i) => !i.done).sort(byOrder);
@@ -594,7 +681,7 @@
     if (recent.length) {
       html += '<div class="sec"><h2>Последние баллы</h2></div><div class="card">' + recent.map((c) => {
         const canUndo = (c.user_id === V.me.id || V.me.admin) && (Date.now() - new Date(c.at)) < 7 * 86400000;
-        return '<div class="comp"><div class="t"><b>' + esc(c.user_name) + '</b> · ' + esc(c.text) + '<div class="d">' + ago(c.at) + '</div></div><span class="pts">+' + c.points + '</span>' +
+        return '<div class="comp' + (isNew('c' + c.id) ? ' appear' : '') + '"><div class="t"><b>' + esc(c.user_name) + '</b> · ' + esc(c.text) + '<div class="d">' + ago(c.at) + '</div></div><span class="pts">+' + c.points + '</span>' +
           (canUndo ? '<button class="del" type="button" data-act="undo" data-id="' + c.id + '" aria-label="Отменить">×</button>' : '') + '</div>';
       }).join('') + '</div>';
     }
@@ -639,7 +726,7 @@
 
   function eventRow(e, conflicts) {
     const who = (e.who || []).map(memberName).filter(Boolean).join(', ');
-    return '<div class="ev" data-act="editEvent" data-id="' + e.id + '"><span class="tm">' + esc(e.time) + '</span>' +
+    return '<div class="ev' + (isNew('e' + e.id) ? ' appear' : '') + '" data-act="editEvent" data-id="' + e.id + '"><span class="tm">' + esc(e.time) + '</span>' +
       '<div class="tt body" data-act="reveal" data-kind="e" data-id="' + e.id + '">' + textBlock('e', e.id, e.title, e.title_ru, e.pending, who ? esc(who) : '') + '</div>' +
       (e.weekly ? '<span class="ic" title="каждую неделю">🔁</span>' : '') +
       (e.car ? '<span class="ic car' + (conflicts.has(e.id) ? ' conf' : '') + '" title="нужна машина">🚗</span>' : '') + '</div>';
@@ -699,6 +786,7 @@
 
   // ---------- Слова ----------
   let flipped = false;
+  const wordShown = new Set(); // в списке слов перевод показываем только по нажатию
   function renderWords() {
     const cards = V.cards.slice();
     const now = Date.now();
@@ -710,21 +798,26 @@
       html += '<p class="hint" style="margin-bottom:10px">Слов: ' + cards.length + ' · повторить сейчас: ' + due.length + '</p>';
       if (due.length) {
         const c = due[0];
-        html += '<div class="flash"><div class="en">' + esc(c.en) + '</div>' +
-          ('speechSynthesis' in window ? '<button class="say" type="button" data-say="' + esc(c.en) + '">🔊 Послушать</button>' : '') +
-          '<div class="tr">' + (flipped ? esc(c.ru) : '') + '</div>' +
-          (flipped
-            ? '<div class="row"><button class="no" type="button" data-answer="0" data-id="' + c.id + '">Не помню</button><button class="yes" type="button" data-answer="1" data-id="' + c.id + '">Помню</button></div>'
-            : '<div class="row"><button class="yes" type="button" data-flip>Показать перевод</button></div>') +
-          '</div>';
+        const say = 'speechSynthesis' in window ? '<button class="say" type="button" data-say="' + esc(c.en) + '">🔊 Послушать</button>' : '';
+        html += '<div class="flash appear' + (flipped ? ' flipped' : '') + '" id="flash"><div class="flash-inner">' +
+          '<div class="face front"><div class="en">' + esc(c.en) + '</div>' + say + '</div>' +
+          '<div class="face back"><div class="small-en">' + esc(c.en) + '</div><div class="big-ru">' + esc(c.ru) + '</div></div>' +
+          '</div><div class="row" id="flashBtns">' + flashButtons(c) + '</div></div>';
       } else {
-        html += '<div class="flash"><div class="en">🎉</div><div class="tr">На сейчас всё повторено</div></div>';
+        html += '<div class="flash appear"><div class="flash-inner"><div class="face front"><div class="en">🎉</div><div class="tr">На сейчас всё повторено</div></div></div></div>';
       }
       html += '<div class="sec"><h2>Все слова</h2></div><div class="card">' + cards.sort((a, b) => a.en.localeCompare(b.en)).map((c) =>
-        '<div class="word"><div class="w1">' + esc(c.en) + ' <span class="boxes">' + '●'.repeat(c.box) + '○'.repeat(5 - c.box) + '</span><div class="w2">' + esc(c.ru) + '</div></div>' +
-        '<button class="del" type="button" data-act="delCard" data-id="' + c.id + '" aria-label="Удалить">×</button></div>').join('') + '</div>';
+        '<div class="word"><div class="w1" data-word="' + c.id + '">' + esc(c.en) + ' <span class="boxes">' + '●'.repeat(c.box) + '○'.repeat(5 - c.box) + '</span>' +
+        (wordShown.has(c.id) ? '<div class="w2 ru">' + esc(c.ru) + '</div>' : '') + '</div>' +
+        '<button class="del" type="button" data-act="delCard" data-id="' + c.id + '" aria-label="Удалить">×</button></div>').join('') + '</div>' +
+        '<p class="hint">Нажми на слово, чтобы проверить себя.</p>';
     }
     $('#area-words').innerHTML = html;
+  }
+  function flashButtons(c) {
+    return flipped
+      ? '<button class="no" type="button" data-answer="0" data-id="' + c.id + '">Не помню</button><button class="yes" type="button" data-answer="1" data-id="' + c.id + '">Помню</button>'
+      : '<button class="yes" type="button" data-flip data-id="' + c.id + '">Показать перевод</button>';
   }
 
   // =====================================================================
@@ -803,7 +896,7 @@
     const t = e.target;
 
     const navb = t.closest('#nav button');
-    if (navb) { tab = navb.dataset.tab; storeSet('tab', tab); flipped = false; haptic('select'); window.scrollTo(0, 0); render(); return; }
+    if (navb) { tab = navb.dataset.tab; storeSet('tab', tab); flipped = false; wordShown.clear(); haptic('select'); window.scrollTo(0, 0); render(); return; }
 
     const say = t.closest('[data-say]');
     if (say) { speak(say.dataset.say); return; }
@@ -833,20 +926,28 @@
           const it = item(id);
           if (!it) return;
           const done = !it.done;
-          haptic('select');
-          change(() => { it.done = done; it.done_at = done ? new Date().toISOString() : null; }, () => api('PATCH', '/api/items/' + id, { done: done }));
+          haptic(done ? 'notify' : 'select', 'success');
+          const go = () => change(() => { it.done = done; it.done_at = done ? new Date().toISOString() : null; }, () => api('PATCH', '/api/items/' + id, { done: done }));
+          const row = act.closest('.item');
+          if (done && row) { row.classList.add('checking'); setTimeout(go, 280); } else go();
           return;
         }
         case 'complete': {
           const it = item(id);
+          const pts = (it && it.points) || 1;
           haptic('notify', 'success');
-          toast('+' + ((it && it.points) || 1) + ' ' + V.me.name);
-          change(null, () => api('POST', '/api/items/' + id + '/complete'));
+          floatText('+' + pts, act);
+          const row = act.closest('.item');
+          if (row) row.classList.add('checking');
+          setTimeout(() => change(null, () => api('POST', '/api/items/' + id + '/complete')), it && it.always ? 150 : 300);
           return;
         }
-        case 'delete':
-          change(() => { V.items = V.items.filter((i) => i.id !== id); }, () => api('DELETE', '/api/items/' + id));
+        case 'delete': {
+          const row = act.closest('.item');
+          const go = () => change(() => { V.items = V.items.filter((i) => i.id !== id); }, () => api('DELETE', '/api/items/' + id));
+          if (row) { row.classList.add('removing'); setTimeout(go, 240); } else go();
           return;
+        }
         case 'clear': {
           const list = act.dataset.list;
           confirmBox('Убрать выполненное из списка?', (ok) => ok && change(() => { V.items = V.items.filter((i) => !(i.list === list && i.done)); }, () => api('POST', '/api/lists/' + list + '/clear-done')));
@@ -878,7 +979,22 @@
       render();
       return;
     }
-    if (t.closest('[data-flip]')) { flipped = true; render(); return; }
+    const fl = t.closest('[data-flip]');
+    if (fl) {
+      flipped = true;
+      haptic('select');
+      const card = V.cards.find((c) => c.id === +fl.dataset.id);
+      $('#flash').classList.add('flipped');
+      if (card) $('#flashBtns').innerHTML = flashButtons(card);
+      return;
+    }
+    const wd = t.closest('[data-word]');
+    if (wd) {
+      const id = +wd.dataset.word;
+      if (wordShown.has(id)) wordShown.delete(id); else { wordShown.add(id); haptic('select'); }
+      render();
+      return;
+    }
     const ans = t.closest('[data-answer]');
     if (ans) {
       flipped = false;
@@ -887,6 +1003,18 @@
       return;
     }
   });
+
+  // «+2», который всплывает над кнопкой.
+  function floatText(text, el) {
+    const r = el.getBoundingClientRect();
+    const f = document.createElement('div');
+    f.className = 'float';
+    f.textContent = text;
+    f.style.left = (r.left + r.width / 2) + 'px';
+    f.style.top = (r.top - 6) + 'px';
+    document.body.appendChild(f);
+    setTimeout(() => f.remove(), 1000);
+  }
 
   function speak(text) {
     try {
@@ -1111,7 +1239,7 @@
     const cats = V.categories[settingsCatList] || [];
     html += '<div class="sec"><h2>Категории</h2></div><div class="card"><div class="seg" id="sCatList">' +
       Object.keys(LISTS).map((l) => '<button type="button" data-catlist="' + l + '" class="' + (settingsCatList === l ? 'on' : '') + '">' + LISTS[l] + '</button>').join('') + '</div>' +
-      cats.map((c, i) => '<div class="mem"><div class="n">' + esc(c) + '</div>' +
+      cats.map((c, i) => '<div class="mem"><div class="n"><span class="catdot" style="background:' + catStyle(settingsCatList, c).color + '"></span>' + esc(catStyle(settingsCatList, c).icon) + ' ' + esc(c) + '</div>' +
         (i > 0 ? '<button class="linkbtn" data-cat-op="up" data-name="' + esc(c) + '">↑</button> ' : '') +
         '<button class="linkbtn" data-cat-op="rename" data-name="' + esc(c) + '">Переименовать</button> <button class="linkbtn danger" data-cat-op="delete" data-name="' + esc(c) + '">×</button></div>').join('') +
       '<form class="add" id="sCatAdd"><input type="text" placeholder="Новая категория" maxlength="30"><button class="addbtn" type="submit">+</button></form></div>';
@@ -1183,7 +1311,7 @@
     b.innerHTML = '<div class="field"><div>Сейчас: <span class="mono">' + esc(v.commit) + '</span>' +
       (v.latest ? ' · на GitHub: <span class="mono">' + esc(v.latest) + '</span>' + (fresh ? ' <span class="badge">актуально</span>' : ' <span class="badge w">есть новее</span>') : '') + '</div>' +
       (st ? '<div class="small" style="margin-top:4px">' + st + '</div>' : '') +
-      (v.enabled ? '' : '<div class="small" style="margin-top:4px">Кнопка не настроена на сервере (нет папки control) — см. README.</div>') + '</div>' +
+      (v.enabled ? '<div class="small" style="margin-top:4px">Сервер сам проверяет GitHub раз в 10 минут; кнопка — чтобы обновить сразу.</div>' : '<div class="small" style="margin-top:4px">Кнопка не настроена на сервере (нет папки control) — см. README.</div>') + '</div>' +
       '<div class="field"><button class="linkbtn" id="sCheck" type="button">Проверить</button> &nbsp; <button class="linkbtn" id="sUpdate" type="button"' + (v.enabled ? '' : ' disabled') + '>Обновить с GitHub</button></div>';
   }
   function startVerPoll(oldCommit) {
