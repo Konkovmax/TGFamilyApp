@@ -2,9 +2,11 @@ package translate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +61,49 @@ func TestHelpers(t *testing.T) {
 	}
 	if matchCase("молоко", "Milk") != "milk" || matchCase("Молоко", "Milk") != "Milk" {
 		t.Fatal("matchCase")
+	}
+}
+
+func TestLLM(t *testing.T) {
+	var gotModel, gotEffort string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer KEY" {
+			t.Errorf("заголовок: %q", r.Header.Get("Authorization"))
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		gotModel, _ = body["model"].(string)
+		gotEffort, _ = body["reasoning_effort"].(string)
+		msgs := body["messages"].([]any)
+		user := msgs[1].(map[string]any)["content"].(string)
+		switch {
+		case strings.HasSuffix(user, "хурма"):
+			w.Write([]byte(`{"choices":[{"message":{"content":"<think>фрукт</think>\n\"Persimmon.\"\n"}}]}`))
+		case strings.HasSuffix(user, "лимит"):
+			w.WriteHeader(http.StatusTooManyRequests)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"error":{"message":"model not found"}}`))
+		}
+	}))
+	defer srv.Close()
+
+	l := Groq("KEY", "")
+	l.URL = srv.URL
+	got, err := l.Translate(context.Background(), "хурма", "ru", "en")
+	if err != nil || got != "persimmon" {
+		t.Fatalf("получили %q, %v", got, err)
+	}
+	if gotModel != "openai/gpt-oss-120b" || gotEffort != "low" {
+		t.Fatalf("модель %q, effort %q", gotModel, gotEffort)
+	}
+	if _, err := l.Translate(context.Background(), "лимит", "ru", "en"); !errors.Is(err, ErrQuota) {
+		t.Fatalf("ожидали ErrQuota, получили %v", err)
+	}
+	if _, err := l.Translate(context.Background(), "что-то", "ru", "en"); err == nil || !strings.Contains(err.Error(), "model not found") {
+		t.Fatalf("ожидали ошибку с текстом ответа, получили %v", err)
+	}
+	if Gemini("k", "").Name() != "Gemini (gemini-3.8-flash)" {
+		t.Fatal("имя Gemini")
 	}
 }

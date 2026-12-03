@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -33,7 +34,7 @@ func (a *App) translatePair(ctx context.Context, st *state.State, newCache map[s
 				a.noteTranslateError(err)
 			} else {
 				ok = true
-				newCache[cacheKey(text, from, to)] = tr
+				newCache[a.cacheKey(text, from, to)] = tr
 			}
 		}
 	}
@@ -49,18 +50,40 @@ func (a *App) translatePair(ctx context.Context, st *state.State, newCache map[s
 	return text, tr, false
 }
 
+// fixKey — ключ ручного исправления: оно важнее любого переводчика.
+func fixKey(text, from, to string) string {
+	return "fix|" + from + ">" + to + "|" + strings.ToLower(text)
+}
+
+// rememberFix запоминает пару «русский ↔ английский», исправленную вручную.
+func rememberFix(st *state.State, en, ru string) {
+	if en == "" || ru == "" {
+		return
+	}
+	st.TrCache[fixKey(ru, "ru", "en")] = en
+	st.TrCache[fixKey(en, "en", "ru")] = ru
+}
+
 func (a *App) inBackoff() bool {
 	a.trMu.Lock()
 	defer a.trMu.Unlock()
 	return a.now().Before(a.trBackoff)
 }
 
-func cacheKey(text, from, to string) string {
-	return from + ">" + to + "|" + strings.ToLower(text)
+// cacheKey — у каждого переводчика свой кеш: сменили сервис — старые (плохие) переводы не мешают.
+func (a *App) cacheKey(text, from, to string) string {
+	name := "none"
+	if a.tr != nil {
+		name = a.tr.Name()
+	}
+	return name + "|" + from + ">" + to + "|" + strings.ToLower(text)
 }
 
 func (a *App) cached(st *state.State, newCache map[string]string, text, from, to string) (string, bool) {
-	k := cacheKey(text, from, to)
+	if v, ok := st.TrCache[fixKey(text, from, to)]; ok {
+		return v, true
+	}
+	k := a.cacheKey(text, from, to)
 	if v, ok := newCache[k]; ok {
 		return v, true
 	}
@@ -69,6 +92,9 @@ func (a *App) cached(st *state.State, newCache map[string]string, text, from, to
 }
 
 func (a *App) noteTranslateError(err error) {
+	a.trMu.Lock()
+	a.trLastErr, a.trLastErrAt = err.Error(), a.now()
+	a.trMu.Unlock()
 	if errors.Is(err, translate.ErrQuota) {
 		a.trMu.Lock()
 		a.trBackoff = a.now().Add(time.Hour)
@@ -149,4 +175,91 @@ func (a *App) retryTranslations(ctx context.Context) {
 		return nil
 	})
 	a.log.Info("досделаны переводы", "count", len(done))
+}
+
+// TranslatorError — последняя ошибка перевода за 6 часов (для настроек).
+func (a *App) TranslatorError() string {
+	a.trMu.Lock()
+	defer a.trMu.Unlock()
+	if a.trLastErr == "" || a.now().Sub(a.trLastErrAt) > 6*time.Hour {
+		return ""
+	}
+	return a.trLastErr
+}
+
+// RetranslateAll переводит заново всё, что не исправляли вручную (например, после смены сервиса).
+// Работает в фоне, с паузами, чтобы не упереться в лимит запросов в минуту.
+func (a *App) RetranslateAll(u state.Member) (int, error) {
+	if !u.Admin {
+		return 0, state.ErrForbidden
+	}
+	if a.tr == nil {
+		return 0, fmt.Errorf("%w: перевод выключен", state.ErrInvalid)
+	}
+	a.trMu.Lock()
+	if a.retranslating {
+		a.trMu.Unlock()
+		return 0, fmt.Errorf("%w: уже идёт", state.ErrInvalid)
+	}
+	a.retranslating = true
+	a.trMu.Unlock()
+
+	type job struct {
+		item, event int64
+		src         string
+	}
+	var jobs []job
+	snap := a.store.Snapshot()
+	source := func(en, ru string) string {
+		if translate.HasCyrillic(ru) {
+			return ru
+		}
+		return en
+	}
+	for _, it := range snap.Items {
+		if !it.Fixed {
+			jobs = append(jobs, job{item: it.ID, src: source(it.Text, it.TextRU)})
+		}
+	}
+	for _, e := range snap.Events {
+		if !e.Fixed {
+			jobs = append(jobs, job{event: e.ID, src: source(e.Title, e.TitleRU)})
+		}
+	}
+
+	go func() {
+		defer func() { a.trMu.Lock(); a.retranslating = false; a.trMu.Unlock() }()
+		done := 0
+		for _, j := range jobs {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			newCache := map[string]string{}
+			en, ru, pending := a.translatePair(ctx, a.store.Snapshot(), newCache, j.src)
+			cancel()
+			if pending {
+				if a.inBackoff() {
+					break // упёрлись в лимит — остальное досделает фоновая задача
+				}
+				continue
+			}
+			a.store.Update(func(st *state.State) error {
+				for k, v := range newCache {
+					st.TrCache[k] = v
+				}
+				if j.item != 0 {
+					if it := st.Item(j.item); it != nil && !it.Fixed {
+						it.Text, it.TextRU, it.Pending = en, ru, false
+					}
+				} else if e := st.Event(j.event); e != nil && !e.Fixed {
+					e.Title, e.TitleRU, e.Pending = en, ru, false
+				}
+				return nil
+			})
+			done++
+			if len(newCache) > 0 { // был запрос к сервису — пауза, чтобы не превысить лимит в минуту
+				time.Sleep(a.retranslatePause)
+			}
+		}
+		a.log.Info("переведено заново", "count", done, "of", len(jobs))
+	}()
+	return len(jobs), nil
 }

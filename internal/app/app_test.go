@@ -64,6 +64,14 @@ func (f *fakeTelegram) reset() {
 
 type fakeTr map[string]string
 
+// otherTr — «другой сервис»: у него своё имя, значит и свой кеш.
+type otherTr map[string]string
+
+func (f otherTr) Name() string { return "other" }
+func (f otherTr) Translate(ctx context.Context, text, from, to string) (string, error) {
+	return fakeTr(f).Translate(ctx, text, from, to)
+}
+
 func (f fakeTr) Name() string { return "fake" }
 func (f fakeTr) Translate(_ context.Context, text, from, to string) (string, error) {
 	if v, ok := f[text]; ok {
@@ -325,5 +333,48 @@ func TestForbiddenMarksCannotMessage(t *testing.T) {
 	a.RequestAccess(ctx, auth.User{ID: wifeID, FirstName: "Анна"}, false)
 	if a.store.Snapshot().Member(adminID).CanMessage {
 		t.Fatal("после 403 CanMessage должен сброситься")
+	}
+}
+
+func TestManualFixAndRetranslate(t *testing.T) {
+	a, _, _ := setup(t)
+	a.tr = fakeTr{"хурма": "diospyro", "макароны": "macaroni"}
+	a.retranslatePause = 0
+	ctx := context.Background()
+	admin, _ := a.Touch(auth.User{ID: adminID, FirstName: "Макс"})
+	ids, _ := a.AddItems(ctx, admin, AddReq{List: state.ListShop, Texts: []string{"хурма", "макароны"}})
+	if a.store.Snapshot().Item(ids[0]).Text != "diospyro" {
+		t.Fatal("ожидали плохой перевод от первого сервиса")
+	}
+	// Исправили вручную — запоминается для следующего раза.
+	en := "persimmon"
+	if err := a.UpdateItem(ctx, ids[0], ItemPatch{TextEN: &en}); err != nil {
+		t.Fatal(err)
+	}
+	it := a.store.Snapshot().Item(ids[0])
+	if it.Text != "persimmon" || it.TextRU != "хурма" || !it.Fixed {
+		t.Fatalf("исправление: %+v", it)
+	}
+	again, _ := a.AddItems(ctx, admin, AddReq{List: state.ListShop, Texts: []string{"Хурма"}})
+	if got := a.store.Snapshot().Item(again[0]).Text; got != "persimmon" {
+		t.Fatalf("исправление не запомнилось: %q", got)
+	}
+
+	// Сменили сервис и перевели всё заново: исправленное не трогаем, остальное переводим.
+	a.tr = otherTr{"хурма": "kaki", "макароны": "pasta", "Хурма": "kaki"}
+	n, err := a.RetranslateAll(admin)
+	if err != nil || n != 2 { // две нефиксированные: «макароны» и вторая «хурма» (её перевод из исправления — она не Fixed)
+		t.Fatalf("RetranslateAll: %d, %v", n, err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && a.store.Snapshot().Item(ids[1]).Text != "pasta" {
+		time.Sleep(20 * time.Millisecond)
+	}
+	st := a.store.Snapshot()
+	if st.Item(ids[1]).Text != "pasta" {
+		t.Fatalf("макароны не переведены заново: %+v", st.Item(ids[1]))
+	}
+	if st.Item(ids[0]).Text != "persimmon" || st.Item(again[0]).Text != "persimmon" {
+		t.Fatalf("ручное исправление должно оставаться важнее сервиса: %q, %q", st.Item(ids[0]).Text, st.Item(again[0]).Text)
 	}
 }

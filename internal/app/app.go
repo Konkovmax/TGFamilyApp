@@ -53,8 +53,12 @@ type App struct {
 	latest   string
 	latestAt time.Time
 
-	trMu      sync.Mutex
-	trBackoff time.Time // до этого времени не повторяем переводы (упёрлись в лимит)
+	trMu             sync.Mutex
+	trBackoff        time.Time // до этого времени не повторяем переводы (упёрлись в лимит)
+	trLastErr        string
+	trLastErrAt      time.Time
+	retranslating    bool
+	retranslatePause time.Duration
 }
 
 type msgRef struct{ chat, msg int64 }
@@ -72,8 +76,9 @@ func New(cfg Config, st *state.Store, tr translate.Translator, bot *tg.Bot, log 
 	}
 	return &App{
 		cfg: cfg, store: st, tr: tr, bot: bot, log: log, now: time.Now,
-		notifier:   newNotifier(cfg.NotifyDelay, cfg.NotifyMaxWait),
-		accessMsgs: map[int64][]msgRef{},
+		notifier:         newNotifier(cfg.NotifyDelay, cfg.NotifyMaxWait),
+		accessMsgs:       map[int64][]msgRef{},
+		retranslatePause: 2500 * time.Millisecond,
 	}
 }
 
@@ -453,7 +458,9 @@ type ItemPatch struct {
 	Done     *bool    `json:"done"`
 	Category *string  `json:"category"`
 	Order    *float64 `json:"order"`
-	Text     *string  `json:"text"`
+	Text     *string  `json:"text"`    // новый текст — перевести заново
+	TextEN   *string  `json:"text_en"` // ручное исправление: английский
+	TextRU   *string  `json:"text_ru"` // ручное исправление: русский
 	Points   *int     `json:"points"`
 	Always   *bool    `json:"always"`
 }
@@ -481,7 +488,21 @@ func (a *App) UpdateItem(ctx context.Context, id int64, p ItemPatch) error {
 			st.TrCache[k] = v
 		}
 		if p.Text != nil {
-			it.Text, it.TextRU, it.Pending = en, ru, pending
+			it.Text, it.TextRU, it.Pending, it.Fixed = en, ru, pending, false
+		}
+		if p.TextEN != nil || p.TextRU != nil {
+			newEN, newRU := it.Text, it.TextRU
+			if p.TextEN != nil {
+				newEN = CleanText(*p.TextEN)
+			}
+			if p.TextRU != nil {
+				newRU = CleanText(*p.TextRU)
+			}
+			if newEN == "" {
+				return state.ErrEmpty
+			}
+			it.Text, it.TextRU, it.Pending, it.Fixed = newEN, newRU, false, true
+			rememberFix(st, newEN, newRU) // в следующий раз это слово переведётся так же
 		}
 		if p.Category != nil {
 			if !st.HasCategory(it.List, *p.Category) {
@@ -686,6 +707,7 @@ func (a *App) Category(r CategoryReq) error {
 // EventReq — поля события из формы.
 type EventReq struct {
 	Title     string           `json:"title"`
+	TitleEN   string           `json:"title_en"` // ручное исправление английского названия
 	Weekly    bool             `json:"weekly"`
 	Weekday   int              `json:"weekday"`
 	Date      string           `json:"date"`
@@ -712,15 +734,27 @@ func (a *App) SaveEvent(ctx context.Context, u state.Member, id int64, r EventRe
 	defer cancel()
 	newCache := map[string]string{}
 	snap := a.store.Snapshot()
-	if old := snap.Event(id); old != nil && old.Title == title || old != nil && old.TitleRU == title {
-		e.Title, e.TitleRU, e.Pending = old.Title, old.TitleRU, old.Pending // название не меняли — не переводим заново
-	} else {
+	old := snap.Event(id)
+	titleEN := CleanText(r.TitleEN)
+	switch {
+	case titleEN != "" && (old == nil || titleEN != old.Title):
+		// Английское название исправили вручную.
+		e.Title, e.TitleRU, e.Fixed = titleEN, title, true
+		if !translate.HasCyrillic(title) {
+			e.TitleRU = ""
+		}
+	case old != nil && (old.Title == title || old.TitleRU == title):
+		e.Title, e.TitleRU, e.Pending, e.Fixed = old.Title, old.TitleRU, old.Pending, old.Fixed // название не меняли
+	default:
 		e.Title, e.TitleRU, e.Pending = a.translatePair(tctx, snap, newCache, title)
 	}
 
 	_, err := a.store.Update(func(st *state.State) error {
 		for k, v := range newCache {
 			st.TrCache[k] = v
+		}
+		if e.Fixed {
+			rememberFix(st, e.Title, e.TitleRU)
 		}
 		var who []int64
 		for _, w := range e.Who {
@@ -870,6 +904,7 @@ type View struct {
 	Events      []state.Event       `json:"events"`
 	Cards       []state.Card        `json:"cards"`
 	Translator  string              `json:"translator"`
+	TrError     string              `json:"translator_error,omitempty"`
 }
 
 // Rev — текущая версия данных (для опроса).
@@ -888,6 +923,7 @@ func (a *App) ViewFor(uid int64) (View, error) {
 	}
 	if a.tr != nil {
 		v.Translator = a.tr.Name()
+		v.TrError = a.TranslatorError()
 	}
 	for _, m := range st.Members {
 		if m.Status == state.StatusApproved || me.Admin {

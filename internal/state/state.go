@@ -66,6 +66,7 @@ type Item struct {
 	Text      string     `json:"text"`              // по-английски (пока перевод не готов — как ввели)
 	TextRU    string     `json:"text_ru,omitempty"` // по-русски
 	Pending   bool       `json:"pending,omitempty"` // перевод ещё не получен
+	Fixed     bool       `json:"fixed,omitempty"`   // перевод исправлен вручную — не переводить заново
 	Done      bool       `json:"done"`
 	DoneAt    *time.Time `json:"done_at,omitempty"`
 	AddedBy   int64      `json:"added_by"`
@@ -103,6 +104,7 @@ type Event struct {
 	Title     string     `json:"title"`
 	TitleRU   string     `json:"title_ru,omitempty"`
 	Pending   bool       `json:"pending,omitempty"`
+	Fixed     bool       `json:"fixed,omitempty"`
 	Weekly    bool       `json:"weekly"`
 	Weekday   int        `json:"weekday,omitempty"` // 1 = понедельник … 7 = воскресенье
 	Date      string     `json:"date,omitempty"`    // для разового: 2026-12-05

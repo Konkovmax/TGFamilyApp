@@ -7,6 +7,9 @@
 //	DOMAIN             домен приложения, например family.boost2b.pro (для кнопки «Открыть» в боте)
 //	FAMILY_TZ          часовой пояс для событий, по умолчанию Europe/Lisbon
 //	MYMEMORY_EMAIL     необязательно: email для MyMemory — лимит переводов выше
+//	GROQ_API_KEY       необязательно: переводит ИИ через Groq (бесплатный план), понимает контекст
+//	GEMINI_API_KEY     необязательно: то же через Google Gemini (ключ из AI Studio)
+//	LLM_MODEL          необязательно: другая модель для Groq/Gemini
 //	DEEPL_API_KEY      необязательно: если задан, переводит DeepL вместо MyMemory
 //	TRANSLATE          off — выключить перевод
 //	NOTIFY_DELAY       сколько ждать тишины перед уведомлением, по умолчанию 10m
@@ -93,6 +96,10 @@ func run(log *slog.Logger) error {
 	switch {
 	case strings.EqualFold(os.Getenv("TRANSLATE"), "off"):
 		log.Info("перевод выключен")
+	case os.Getenv("GROQ_API_KEY") != "":
+		tr = translate.Groq(os.Getenv("GROQ_API_KEY"), os.Getenv("LLM_MODEL"))
+	case os.Getenv("GEMINI_API_KEY") != "":
+		tr = translate.Gemini(os.Getenv("GEMINI_API_KEY"), os.Getenv("LLM_MODEL"))
 	case os.Getenv("DEEPL_API_KEY") != "":
 		tr = &translate.DeepL{Key: os.Getenv("DEEPL_API_KEY")}
 	default:

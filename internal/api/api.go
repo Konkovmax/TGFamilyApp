@@ -54,6 +54,7 @@ func (s *Server) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/members/{id}", s.user(true, s.setMember))
 	mux.HandleFunc("GET /api/admin/version", s.user(true, s.version))
 	mux.HandleFunc("POST /api/admin/update", s.user(true, s.requestUpdate))
+	mux.HandleFunc("POST /api/admin/retranslate", s.user(true, s.retranslate))
 	return mux
 }
 
@@ -303,6 +304,15 @@ func (s *Server) requestUpdate(w http.ResponseWriter, r *http.Request, u ctxUser
 		return
 	}
 	writeJSON(w, http.StatusOK, s.App.Version(r.Context()))
+}
+
+func (s *Server) retranslate(w http.ResponseWriter, _ *http.Request, u ctxUser) {
+	n, err := s.App.RetranslateAll(u.member)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"count": n})
 }
 
 // ---------- Помощники ----------

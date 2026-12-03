@@ -868,19 +868,24 @@
 
   function editItemSheet(it) {
     const cats = V.categories[it.list] || [];
-    let html = '<div class="card"><div class="field"><label class="l">Текст (можно по-русски — переведу)</label><input type="text" id="fText" value="' + esc(it.text_ru || it.text) + '"></div>';
+    let html = '<div class="card">' +
+      '<div class="field"><label class="l">По-русски — если поменять, переведу заново</label><input type="text" id="fRu" value="' + esc(it.text_ru || '') + '"></div>' +
+      '<div class="field"><label class="l">По-английски — можно исправить перевод вручную</label><input type="text" id="fEn" value="' + esc(it.text) + '" autocapitalize="off"></div>';
     if (it.list !== 'kids') {
       html += '<div class="field"><label class="l">Категория</label><select id="fCat"><option value="">Без категории</option>' + cats.map((c) => '<option' + (c === it.category ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>';
     } else {
       html += '<div class="field"><label class="l">Баллы</label><select id="fPts">' + [1, 2, 3, 5, 10].map((p) => '<option' + (p === (it.points || 1) ? ' selected' : '') + '>' + p + '</option>').join('') + '</select></div>' +
         '<div class="field sw"><span>Всегда (не исчезает после выполнения)</span><input type="checkbox" id="fAlways"' + (it.always ? ' checked' : '') + '></div>';
     }
-    html += '</div><button class="bigbtn" id="fSave" type="button">Сохранить</button><button class="bigbtn danger" id="fDel" type="button">Удалить</button>';
+    html += '</div><p class="hint">Исправленный перевод запомнится: в следующий раз это слово переведётся так же.</p>' +
+      '<button class="bigbtn" id="fSave" type="button">Сохранить</button><button class="bigbtn danger" id="fDel" type="button">Удалить</button>';
     openSheet('Изменить', html);
     $('#fSave').onclick = () => {
       const patch = {};
-      const t = $('#fText').value.trim();
-      if (t && t !== (it.text_ru || it.text)) patch.text = t;
+      const ru = $('#fRu').value.trim(), en = $('#fEn').value.trim();
+      const ruChanged = ru !== (it.text_ru || ''), enChanged = en !== it.text;
+      if (enChanged && en) { patch.text_en = en; if (ruChanged) patch.text_ru = ru; } // ручное исправление
+      else if (ruChanged && ru) patch.text = ru; // поменяли русский — переведём заново
       if ($('#fCat') && $('#fCat').value !== it.category) patch.category = $('#fCat').value;
       if ($('#fPts')) patch.points = +$('#fPts').value;
       if ($('#fAlways')) patch.always = $('#fAlways').checked;
@@ -1145,6 +1150,7 @@
     const html =
       '<div class="card">' +
       '<div class="field"><label class="l">Что</label><input type="text" id="eTitle" placeholder="Лошади" value="' + esc(e.title_ru || e.title) + '"></div>' +
+      (isNew ? '' : '<div class="field"><label class="l">По-английски — можно исправить перевод</label><input type="text" id="eTitleEn" value="' + esc(e.title) + '" autocapitalize="off"></div>') +
       '<div class="field"><label class="l">Повтор</label><div class="chips" id="eKind"><button type="button" class="chip' + (e.weekly ? '' : ' on') + '" data-weekly="0">Один раз</button><button type="button" class="chip' + (e.weekly ? ' on' : '') + '" data-weekly="1">Каждую неделю</button></div></div>' +
       '<div class="field" id="eDateF"' + (e.weekly ? ' hidden' : '') + '><label class="l">Дата</label><input type="date" id="eDate" value="' + esc(e.date) + '"></div>' +
       '<div class="field" id="eWdF"' + (e.weekly ? '' : ' hidden') + '><label class="l">День недели</label><div class="chips" id="eWd">' +
@@ -1184,6 +1190,7 @@
         car: $('#eCar').checked, who: $$('#eWho .chip.on').map((c) => +c.dataset.who),
         reminders: [0, 1, 2].map((i) => ({ on: $('[data-rem-on="' + i + '"]').checked, min: +$('[data-rem-min="' + i + '"]').value })),
       };
+      if ($('#eTitleEn') && $('#eTitleEn').value.trim() !== ev.title) body.title_en = $('#eTitleEn').value.trim();
       if (!body.title) { toast('Напиши, что за событие'); return; }
       if (!body.time) { toast('Укажи время'); return; }
       if (!body.weekly && !body.date) { toast('Укажи дату'); return; }
@@ -1245,7 +1252,10 @@
       '<form class="add" id="sCatAdd"><input type="text" placeholder="Новая категория" maxlength="30"><button class="addbtn" type="submit">+</button></form></div>';
 
     html += '<div class="sec"><h2>Перевод</h2></div><div class="card"><div class="field small">' +
-      (V.translator ? 'Переводит ' + esc(V.translator) + ' (бесплатно, есть дневной лимит). Если лимит кончится — позиции переведутся позже сами.' : 'Перевод выключен на сервере.') + '</div></div>';
+      (V.translator ? 'Переводит <b>' + esc(V.translator) + '</b>. Если сервис недоступен или кончился лимит — позиции переведутся позже сами. Неудачный перевод можно исправить: удерживай слово → Изменить.' : 'Перевод выключен на сервере.') + '</div>' +
+      (V.translator_error ? '<div class="field small" style="color:var(--danger)">Последняя ошибка: ' + esc(V.translator_error) + '</div>' : '') +
+      (m.admin && V.translator ? '<div class="field"><button class="linkbtn" id="sRetr" type="button">Перевести всё заново</button><div class="small">Например, после смены переводчика. Исправленное вручную не трогается.</div></div>' : '') +
+      '</div>';
 
     if (m.admin) html += '<div class="sec"><h2>Версия</h2></div><div class="card" id="sVer"><div class="field small">Проверяю…</div></div>';
     box.innerHTML = html;
@@ -1284,6 +1294,11 @@
         return;
       }
       if (x.target.closest('#sCheck')) { checkVersion(true); return; }
+      if (x.target.closest('#sRetr')) {
+        confirmBox('Перевести заново все позиции и события? Это займёт пару минут.', (ok) => ok && api('POST', '/api/admin/retranslate')
+          .then((r) => toast('Запущено: ' + r.count + ' шт. Списки обновятся сами.')).catch(handleError));
+        return;
+      }
       if (x.target.closest('#sUpdate')) {
         confirmBox('Обновить сервер с GitHub? Приложение будет недоступно около минуты.', (ok) => {
           if (!ok) return;
