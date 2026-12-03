@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini App — песочница</title>
+<!--
+  Telegram Mini App — песочница.
+  Один файл, без сервера. Как устроено:
+  1. Скрипт telegram-web-app.js подключает страницу к Telegram и создаёт window.Telegram.WebApp.
+  2. Если страница открыта не в Telegram (обычный браузер), создаётся имитация с тем же API,
+     чтобы всё можно было потыкать и в браузере.
+  3. Всё остальное — обычный HTML/CSS/JS. Цвета берутся из CSS-переменных --tg-theme-*,
+     которые Telegram выставляет сам под тему пользователя.
+  Документация: https://core.telegram.org/bots/webapps
+-->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-secondary-bg-color, #efeff4);
+    --card: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #ffffff));
+    --text: var(--tg-theme-text-color, #000000);
+    --hint: var(--tg-theme-hint-color, #8e8e93);
+    --link: var(--tg-theme-link-color, #2481cc);
+    --btn: var(--tg-theme-button-color, #2481cc);
+    --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    --accent: var(--tg-theme-accent-text-color, var(--tg-theme-link-color, #2481cc));
+    --header: var(--tg-theme-section-header-text-color, var(--tg-theme-hint-color, #6d6d72));
+    --danger: var(--tg-theme-destructive-text-color, #e53935);
+    --sep: rgba(128, 128, 128, 0.22);
+    --top-inset: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+    --bottom-inset: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: calc(var(--top-inset) + 4px) 0 calc(var(--bottom-inset) + 28px);
+    -webkit-tap-highlight-color: transparent;
+  }
+  body.mock { padding-top: 56px; }
+  body.has-bar { padding-bottom: 88px; }
+  button { font: inherit; color: inherit; }
+
+  .hero { padding: 12px 16px 4px; }
+  .hero h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: -0.2px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--card); color: var(--hint); }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #34c759; }
+  .chip.is-mock .dot { background: #ff9f0a; }
+
+  .mock-note { margin: 12px 12px 0; padding: 12px 14px; font-size: 14px; background: var(--card); border-radius: 12px; border-left: 3px solid #ff9f0a; }
+
+  .sec-title { font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.3px; color: var(--header); margin: 22px 16px 7px; }
+  .card { background: var(--card); border-radius: 12px; margin: 0 12px; overflow: hidden; }
+  .note { font-size: 13px; color: var(--hint); margin: 7px 16px 0; }
+
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; background: none; border: 0; text-align: left; cursor: pointer; position: relative; }
+  .row:active { background: var(--sep); }
+  .row.off { opacity: 0.45; }
+  .row + .row::before, .kv + .kv::before, .sw + .sw::before, .item + .item::before, .lim + .lim::before {
+    content: ""; position: absolute; top: 0; right: 0; left: 14px; height: 1px; background: var(--sep);
+  }
+  .row + .row::before { left: 56px; }
+  .ic { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 16px; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ttl { font-size: 15px; }
+  .sub { font-size: 12.5px; color: var(--hint); margin-top: 1px; }
+  .tag { flex: none; font-size: 11px; color: var(--hint); border: 1px solid var(--sep); border-radius: 6px; padding: 1px 6px; }
+  .state { flex: none; font-size: 12px; font-weight: 600; min-width: 38px; text-align: right; color: var(--hint); }
+  .state.on { color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chipbtn { border: 0; background: var(--bg); color: var(--accent); font-size: 13px; padding: 5px 10px; border-radius: 999px; cursor: pointer; }
+  .chipbtn:active { opacity: 0.6; }
+
+  .kv { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; position: relative; }
+  .kv .k { color: var(--hint); flex: none; }
+  .kv .v { text-align: right; word-break: break-word; }
+  .kv.col { flex-direction: column; gap: 4px; }
+  .kv.col .v { text-align: left; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+
+  .sw { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; padding: 8px 14px; position: relative; }
+  .sw .dot { width: 22px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--sep); }
+  .sw .sk { font-size: 13px; }
+  .sw .sv { color: var(--hint); }
+
+  .add { display: flex; gap: 8px; padding: 8px 10px 8px 14px; align-items: center; }
+  .add input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 16px; padding: 6px 0; }
+  .add input::placeholder { color: var(--hint); }
+  .addbtn { border: 0; background: var(--btn); color: var(--btn-text); border-radius: 9px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+  #list { border-top: 1px solid var(--sep); }
+  .item { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; position: relative; }
+  .check { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--hint); background: none; display: grid; place-items: center; color: var(--btn-text); font-size: 13px; padding: 0; cursor: pointer; }
+  .item.done .check { background: var(--btn); border-color: var(--btn); }
+  .it { flex: 1; min-width: 0; cursor: pointer; word-break: break-word; }
+  .item.done .it { color: var(--hint); text-decoration: line-through; }
+  .del { flex: none; border: 0; background: none; color: var(--hint); font-size: 22px; line-height: 1; width: 34px; height: 34px; cursor: pointer; }
+  .list-actions { display: flex; justify-content: space-between; padding: 8px 14px 10px; border-top: 1px solid var(--sep); }
+  .link-btn { border: 0; background: none; color: var(--link); padding: 4px 0; cursor: pointer; font-size: 14px; }
+  .empty { padding: 12px 14px; color: var(--hint); font-size: 14px; }
+
+  .lim { display: flex; gap: 10px; padding: 10px 14px; position: relative; font-size: 14px; }
+  .lim .m { flex: none; }
+  .lim b { font-weight: 600; }
+  .lim .d { color: var(--hint); font-size: 13px; display: block; margin-top: 2px; }
+
+  .log { padding: 4px 14px 8px; max-height: 280px; overflow: auto; }
+  .logline { font-size: 12.5px; padding: 5px 0; border-bottom: 1px solid var(--sep); word-break: break-word; }
+  .logline:last-child { border-bottom: 0; }
+  .logline code { font-family: var(--mono); font-size: 11.5px; color: var(--hint); }
+  .lt { color: var(--hint); font-size: 11.5px; font-family: var(--mono); }
+  .footer { text-align: center; margin: 22px 16px 0; }
+
+  #toast { position: fixed; left: 50%; bottom: calc(24px + var(--bottom-inset)); transform: translate(-50%, 20px); background: rgba(30, 30, 30, 0.92); color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 14px; max-width: calc(100% - 32px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 70; text-align: center; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  body.has-bar #toast { bottom: 92px; }
+
+  /* --- Имитация интерфейса Telegram (только вне Telegram) --- */
+  .mock-top { position: fixed; top: 0; left: 0; right: 0; height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; background: var(--card); z-index: 40; box-shadow: 0 1px 0 var(--sep); }
+  .mock-top.custom, .mock-top.custom .mock-top-btn { color: #fff; }
+  .mock-title { font-weight: 600; font-size: 16px; }
+  .mock-top-btn { border: 0; background: none; color: var(--link); font-size: 15px; padding: 8px 10px; cursor: pointer; min-width: 96px; text-align: left; }
+  #mockMenu { text-align: right; font-size: 20px; }
+  .mock-bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--card); box-shadow: 0 -1px 0 var(--sep); z-index: 40; }
+  .mb { flex: 1; border: 0; border-radius: 10px; padding: 13px; font-weight: 600; cursor: pointer; }
+  .mb.pri { background-color: var(--btn); color: var(--btn-text); }
+  .mb.sec { background-color: transparent; color: var(--btn); box-shadow: inset 0 0 0 1.5px var(--btn); }
+  .mb.dis { opacity: 0.5; }
+  .mb.shine { background-image: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%); background-size: 250% 100%; animation: shine 2.2s infinite linear; }
+  @keyframes shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+  .mock-ov { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; z-index: 60; padding: 24px; }
+  .mock-modal { background: var(--card); border-radius: 14px; width: min(320px, 100%); padding: 18px 18px 10px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25); }
+  .mm-title { font-weight: 600; font-size: 17px; margin-bottom: 6px; }
+  .mm-msg { font-size: 15px; margin-bottom: 12px; white-space: pre-wrap; }
+  .mm-btns { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+  .mm-btn { border: 0; background: none; color: var(--link); font-weight: 600; padding: 8px 10px; cursor: pointer; border-radius: 8px; }
+  .mm-btn.danger { color: var(--danger); }
+  .mm-btn.weak { font-weight: 400; }
+  .mock-closed { position: fixed; inset: 0; background: var(--bg); z-index: 80; display: grid; place-items: center; text-align: center; padding: 24px; }
+  .mock-closed p { color: var(--hint); }
+</style>
+</head>
+<body>
+
+<!-- Шапка и нижняя панель Telegram — рисуются только в режиме имитации -->
+<div id="mockTop" class="mock-top" hidden>
+  <button id="mockLeft" class="mock-top-btn" type="button">✕ Закрыть</button>
+  <div class="mock-title">Песочница</div>
+  <button id="mockMenu" class="mock-top-btn" type="button" aria-label="Меню">⋮</button>
+</div>
+<div id="mockBar" class="mock-bar" hidden></div>
+
+<header class="hero">
+  <h1>Mini App: что умеет Telegram</h1>
+  <div class="chip" id="envChip"><span class="dot"></span><span id="envText">…</span></div>
+</header>
+
+<div id="mockNote" class="mock-note" hidden>
+  <b>Открыто вне Telegram.</b> Работает режим имитации: шапку, нижние кнопки и диалоги рисует сама страница.
+  Настоящие появятся, когда откроешь страницу через бота.
+</div>
+
+<h2 class="sec-title">Окружение</h2>
+<div class="card" id="env"></div>
+
+<h2 class="sec-title">Кто открыл</h2>
+<div class="card" id="user"></div>
+<p class="note">Эти данные Telegram передаёт странице при запуске. Верить им можно только после проверки подписи на сервере:
+строка initData + токен бота → HMAC-SHA-256. Без проверки кто угодно может открыть страницу и «представиться» другим человеком.</p>
+
+<h2 class="sec-title">Список покупок · CloudStorage</h2>
+<div class="card">
+  <form class="add" id="addForm" autocomplete="off">
+    <input id="addInput" type="text" placeholder="молоко, хлеб, яйца" enterkeyhint="done">
+    <button type="submit" class="addbtn">Добавить</button>
+  </form>
+  <div id="list"></div>
+  <div class="list-actions">
+    <button class="link-btn" id="clearDone" type="button">Убрать купленное</button>
+    <button class="link-btn" id="shareList" type="button">Отправить в чат</button>
+  </div>
+</div>
+<p class="note" id="listNote"></p>
+
+<!-- Секции с кнопками строятся из конфига SECTIONS в скрипте ниже -->
+<div id="sections"></div>
+
+<h2 class="sec-title">Тема пользователя</h2>
+<div class="card" id="theme"></div>
+<p class="note">Telegram присылает цвета текущей темы и сам кладёт их в CSS-переменные --tg-theme-*. Переключи тему в Telegram — страница перекрасится без перезагрузки.</p>
+
+<h2 class="sec-title">Где хранить данные</h2>
+<div class="card">
+  <div class="lim"><span class="m">☁️</span><div><b>CloudStorage</b> — облако Telegram<span class="d">Свой у каждого пользователя, виден на всех его устройствах. До 1024 ключей, значение до 4096 символов.</span></div></div>
+  <div class="lim"><span class="m">📱</span><div><b>DeviceStorage</b> — память устройства (API 9.0)<span class="d">Только на этом телефоне или компьютере, до 5 МБ.</span></div></div>
+  <div class="lim"><span class="m">🔐</span><div><b>SecureStorage</b> — защищённое хранилище устройства (API 9.0)<span class="d">Для секретов вроде токенов, до 10 записей.</span></div></div>
+  <div class="lim"><span class="m">🖥</span><div><b>Свой сервер</b><span class="d">Единственный способ сделать общий список на двоих: всё, что выше, видит только один человек.</span></div></div>
+</div>
+
+<h2 class="sec-title">Чего Mini App не может</h2>
+<div class="card">
+  <div class="lim"><span class="m">🚫</span><div><b>Видеть твои чаты, сообщения и контакты</b><span class="d">Страница знает только то, что Telegram передал при запуске, и то, чем ты поделился сам.</span></div></div>
+  <div class="lim"><span class="m">🚫</span><div><b>Отправлять сообщения от твоего имени</b><span class="d">Можно только открыть окно «Поделиться» — чат выбираешь и отправляешь ты.</span></div></div>
+  <div class="lim"><span class="m">🚫</span><div><b>Работать в фоне</b><span class="d">Закрыл приложение — код остановился. Напоминания присылает только бот со своего сервера.</span></div></div>
+  <div class="lim"><span class="m">🚫</span><div><b>Делить данные между людьми без сервера</b><span class="d">CloudStorage у каждого свой: жена откроет то же приложение и увидит пустой список.</span></div></div>
+  <div class="lim"><span class="m">🚫</span><div><b>Доверять данным пользователя без проверки</b><span class="d">initDataUnsafe можно подделать; проверка подписи — только на сервере.</span></div></div>
+  <div class="lim"><span class="m">⚠️</span><div><b>sendData() — только из кнопки клавиатуры бота</b><span class="d">До 4096 байт, после отправки приложение закрывается. Из кнопки меню не работает.</span></div></div>
+  <div class="lim"><span class="m">⚠️</span><div><b>Страница должна быть по HTTPS</b><span class="d">Поэтому для запуска нужен хостинг: GitHub Pages, свой сервер и т.п.</span></div></div>
+  <div class="lim"><span class="m">⚠️</span><div><b>Возможности зависят от версии Telegram</b><span class="d">Перед вызовом новых функций проверяют isVersionAtLeast() — серые строки выше у тебя недоступны.</span></div></div>
+</div>
+
+<h2 class="sec-title">Журнал событий</h2>
+<div class="card">
+  <div class="log" id="log"><div class="empty" id="logEmpty">Пока пусто. Понажимай кнопки выше.</div></div>
+</div>
+<p class="note">Сюда пишутся события, которые Telegram присылает странице: нажатия своих кнопок, смена темы, размера окна и т.д.</p>
+
+<div class="footer">
+  <button class="link-btn" type="button" data-action="openLink">Документация Telegram Mini Apps</button>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- Утилиты ----------
+  function $(sel) { return document.querySelector(sel); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function cmpVer(a, b) {
+    var pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var x = pa[i] || 0, y = pb[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  // ---------- Подключение к Telegram ----------
+  // Вне Telegram скрипт тоже создаёт WebApp, но с platform === 'unknown'.
+  var real = window.Telegram && window.Telegram.WebApp;
+  var IN_TG = !!(real && real.platform && real.platform !== 'unknown');
+  var tg = IN_TG ? real : createMock();
+
+  function supports(v) { return !v || tg.isVersionAtLeast(v); }
+
+  tg.ready();   // сообщаем Telegram, что страница готова (убирает лоадер)
+  if (IN_TG) {
+    tg.expand(); // из половины экрана — на всю высоту
+    if (supports('6.1')) { tg.setHeaderColor('secondary_bg_color'); tg.setBackgroundColor('secondary_bg_color'); }
+    if (supports('7.10')) tg.setBottomBarColor('secondary_bg_color');
+  }
+
+  // ---------- Тосты и журнал ----------
+  var toastTimer;
+  function toast(msg) {
+    var t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2300);
+  }
+  function log(name, data) {
+    var box = $('#log');
+    var empty = $('#logEmpty');
+    if (empty) empty.remove();
+    var line = document.createElement('div');
+    line.className = 'logline';
+    var payload = data === undefined ? '' :
+      ' <code>' + esc(typeof data === 'string' ? data : JSON.stringify(data)) + '</code>';
+    line.innerHTML = '<span class="lt">' + new Date().toLocaleTimeString('ru-RU') + '</span> <b>' + esc(name) + '</b>' + payload;
+    box.prepend(line);
+    while (box.children.length > 40) box.lastChild.remove();
+  }
+
+  // ---------- Вибрация ----------
+  function haptic(spec) {
+    if (!supports('6.1')) return;
+    var parts = spec.split(':');
+    var H = tg.HapticFeedback;
+    if (parts[0] === 'impact') H.impactOccurred(parts[1]);
+    else if (parts[0] === 'notification') H.notificationOccurred(parts[1]);
+    else H.selectionChanged();
+  }
+
+  // ---------- Информационные блоки ----------
+  function kv(rows) {
+    return rows.filter(function (r) { return r[1] !== undefined && r[1] !== null && r[1] !== ''; })
+      .map(function (r) { return '<div class="kv"><span class="k">' + esc(r[0]) + '</span><span class="v">' + esc(r[1]) + '</span></div>'; })
+      .join('');
+  }
+  function renderEnv() {
+    var h = tg.viewportHeight ? Math.round(tg.viewportHeight) + ' px' : '—';
+    $('#env').innerHTML = kv([
+      ['Платформа', IN_TG ? tg.platform : 'браузер (имитация)'],
+      ['Версия API', tg.version],
+      ['Тема', tg.colorScheme === 'dark' ? 'тёмная' : 'светлая'],
+      ['Высота окна', h + (tg.isExpanded ? ' · развёрнуто' : '')],
+      ['Полный экран', tg.isFullscreen === undefined ? undefined : (tg.isFullscreen ? 'да' : 'нет')],
+      ['Окно активно', tg.isActive === undefined ? undefined : (tg.isActive ? 'да' : 'нет')]
+    ]);
+    var chip = $('#envChip');
+    chip.classList.toggle('is-mock', !IN_TG);
+    $('#envText').textContent = IN_TG
+      ? 'Внутри Telegram · ' + tg.platform + ' · API ' + tg.version
+      : 'Вне Telegram · режим имитации';
+  }
+  function renderUser() {
+    var d = tg.initDataUnsafe || {};
+    var u = d.user || {};
+    var raw = tg.initData || '';
+    $('#user').innerHTML = kv([
+      ['Имя', [u.first_name, u.last_name].filter(Boolean).join(' ') || '—'],
+      ['Username', u.username ? '@' + u.username : undefined],
+      ['ID', u.id],
+      ['Язык', u.language_code],
+      ['Premium', u.id ? (u.is_premium ? 'да' : 'нет') : undefined],
+      ['Откуда открыто', d.chat_type],
+      ['start_param', d.start_param],
+      ['Время запуска', d.auth_date ? new Date(d.auth_date * 1000).toLocaleString('ru-RU') : undefined]
+    ]) + '<div class="kv col"><span class="k">initData — ' + raw.length + ' символов (это и отправляют на сервер)</span>' +
+      '<code class="v mono">' + esc(raw ? raw.slice(0, 140) + (raw.length > 140 ? '…' : '') : '— пусто —') + '</code></div>';
+  }
+  function renderTheme() {
+    var p = tg.themeParams || {};
+    var keys = Object.keys(p);
+    $('#theme').innerHTML = keys.length ? keys.map(function (k) {
+      return '<div class="sw"><span class="dot" style="background:' + esc(p[k]) + '"></span><span class="sk">' + esc(k) +
+        '</span><span class="sv mono">' + esc(p[k]) + '</span></div>';
+    }).join('') : '<div class="empty">Telegram не передал цвета</div>';
+  }
+
+  // ---------- Список покупок в CloudStorage ----------
+  var KEY = 'shopping';
+  var MAX = 4096; // лимит длины одного значения в CloudStorage
+  var cloudOK = supports('6.9') && !!tg.CloudStorage;
+  var items = [];
+
+  function renderList() {
+    $('#list').innerHTML = items.length ? items.map(function (it, i) {
+      return '<div class="item' + (it.d ? ' done' : '') + '">' +
+        '<button class="check" type="button" data-toggle-item="' + i + '" aria-label="Отметить">' + (it.d ? '✓' : '') + '</button>' +
+        '<span class="it" data-toggle-item="' + i + '">' + esc(it.t) + '</span>' +
+        '<button class="del" type="button" data-del-item="' + i + '" aria-label="Удалить">×</button></div>';
+    }).join('') : '<div class="empty">Список пуст. Можно добавить сразу несколько через запятую.</div>';
+
+    var used = JSON.stringify(items).length;
+    $('#listNote').textContent = cloudOK
+      ? 'Список лежит в облаке Telegram у тебя: открой приложение на другом устройстве — он будет тот же. ' +
+        'Но у другого человека (например, у жены) будет свой, пустой: CloudStorage привязан к пользователю. ' +
+        'Общий список без своего сервера не сделать. Занято ' + used + ' из ' + MAX + ' символов.'
+      : 'CloudStorage недоступен (нужен API 6.9) — список живёт только до закрытия страницы.';
+  }
+  function saveList() {
+    renderList();
+    if (!cloudOK) return;
+    tg.CloudStorage.setItem(KEY, JSON.stringify(items), function (err) {
+      if (err) { log('CloudStorage: ошибка', String(err)); toast('Не сохранилось: ' + err); }
+    });
+  }
+  function loadList() {
+    if (!cloudOK) { renderList(); return; }
+    tg.CloudStorage.getItem(KEY, function (err, val) {
+      if (err) log('CloudStorage: ошибка', String(err));
+      try { items = val ? JSON.parse(val) : []; } catch (e) { items = []; }
+      if (!Array.isArray(items)) items = [];
+      renderList();
+      log('CloudStorage.getItem', 'загружено позиций: ' + items.length);
+    });
+  }
+
+  $('#addForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var input = $('#addInput');
+    var parts = input.value.split(/[,;\n]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!parts.length) return;
+    var next = items.concat(parts.map(function (t) { return { t: t.slice(0, 100), d: false }; }));
+    if (JSON.stringify(next).length > MAX) {
+      haptic('notification:error');
+      toast('Не влезет: одно значение в CloudStorage — до 4096 символов');
+      return;
+    }
+    items = next;
+    input.value = '';
+    haptic('impact:light');
+    saveList();
+  });
+
+  $('#clearDone').addEventListener('click', function () {
+    var n = items.filter(function (i) { return i.d; }).length;
+    if (!n) { toast('Нет купленного'); return; }
+    var go = function () { items = items.filter(function (i) { return !i.d; }); saveList(); haptic('notification:success'); };
+    if (supports('6.2')) tg.showConfirm('Убрать купленное (' + n + ' шт.)?', function (ok) { if (ok) go(); });
+    else go();
+  });
+
+  $('#shareList').addEventListener('click', function () {
+    var left = items.filter(function (i) { return !i.d; }).map(function (i) { return '• ' + i.t; });
+    if (!left.length) { toast('Нечего отправлять'); return; }
+    // Mini App не может отправить сообщение сам — открываем стандартное окно «Поделиться»,
+    // где пользователь выбирает чат и жмёт «Отправить».
+    tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent('Купить:\n' + left.join('\n')));
+  });
+
+  // ---------- Секции с действиями ----------
+  var HEADER_COLORS = ['#2481cc', '#e53935', '#43a047', 'bg_color', 'secondary_bg_color'];
+  var headerIdx = 0;
+
+  var SECTIONS = [
+    {
+      title: 'Кнопки Telegram',
+      note: 'Эти кнопки рисует сам Telegram поверх страницы: они одинаковые во всех мини-приложениях и не скроллятся вместе с контентом.',
+      rows: [
+        { id: 'main', icon: '🔵', bg: '#2481cc', title: 'Главная кнопка', sub: 'MainButton: большая кнопка внизу', state: function () { return tg.MainButton.isVisible; } },
+        { id: 'secondary', icon: '⚪️', bg: '#5ac8fa', title: 'Вторая кнопка', sub: 'SecondaryButton: рядом с главной', min: '7.10', state: function () { return !!(tg.SecondaryButton && tg.SecondaryButton.isVisible); } },
+        { id: 'back', icon: '◀️', bg: '#8e8e93', title: 'Кнопка «Назад»', sub: 'BackButton: в шапке вместо «Закрыть»', min: '6.1', state: function () { return tg.BackButton.isVisible; } },
+        { id: 'settings', icon: '⚙️', bg: '#8e8e93', title: 'Пункт «Настройки» в меню ⋮', sub: 'SettingsButton', min: '7.0', state: function () { return tg.SettingsButton.isVisible; } },
+        { id: 'header', icon: '🎨', bg: '#af52de', title: 'Перекрасить шапку', sub: 'setHeaderColor(): каждый тап — новый цвет', min: '6.1' }
+      ]
+    },
+    {
+      title: 'Вибрация · HapticFeedback',
+      note: 'На компьютере вибрации не будет — пробуй на телефоне.',
+      rows: [
+        { chips: true, icon: '💥', bg: '#ff9500', title: 'Удар', min: '6.1', items: [['light', 'impact:light'], ['medium', 'impact:medium'], ['heavy', 'impact:heavy'], ['rigid', 'impact:rigid'], ['soft', 'impact:soft']] },
+        { chips: true, icon: '🔔', bg: '#34c759', title: 'Уведомление', min: '6.1', items: [['success', 'notification:success'], ['warning', 'notification:warning'], ['error', 'notification:error']] },
+        { chips: true, icon: '👆', bg: '#5856d6', title: 'Выбор', min: '6.1', items: [['selectionChanged', 'selection']] }
+      ]
+    },
+    {
+      title: 'Диалоги',
+      rows: [
+        { id: 'alert', icon: '💬', bg: '#2481cc', title: 'Сообщение', sub: 'showAlert()', min: '6.2' },
+        { id: 'confirm', icon: '❓', bg: '#2481cc', title: 'Вопрос «Да / Нет»', sub: 'showConfirm()', min: '6.2' },
+        { id: 'popup', icon: '🗂', bg: '#2481cc', title: 'Диалог со своими кнопками', sub: 'showPopup(): до 3 кнопок', min: '6.2' },
+        { id: 'qr', icon: '📷', bg: '#34c759', title: 'Сканер QR-кодов', sub: 'showScanQrPopup(): камера телефона', min: '6.4' },
+        { id: 'contact', icon: '📞', bg: '#34c759', title: 'Попросить номер телефона', sub: 'requestContact(): только с согласия', min: '6.9' },
+        { id: 'write', icon: '✉️', bg: '#34c759', title: 'Разрешить боту писать мне', sub: 'requestWriteAccess()', min: '6.9' }
+      ]
+    },
+    {
+      title: 'Окно',
+      rows: [
+        { id: 'expand', icon: '↕️', bg: '#8e8e93', title: 'Развернуть на всю высоту', sub: 'expand()' },
+        { id: 'fullscreen', icon: '🖥', bg: '#8e8e93', title: 'Полноэкранный режим', sub: 'requestFullscreen(): без шапки Telegram', min: '8.0', state: function () { return !!tg.isFullscreen; } },
+        { id: 'closing', icon: '🛑', bg: '#ff3b30', title: 'Спрашивать перед закрытием', sub: 'enableClosingConfirmation()', min: '6.2', state: function () { return !!tg.isClosingConfirmationEnabled; } },
+        { id: 'swipes', icon: '👇', bg: '#ff3b30', title: 'Не закрывать свайпом вниз', sub: 'disableVerticalSwipes()', min: '7.7', state: function () { return tg.isVerticalSwipesEnabled === false; } },
+        { id: 'home', icon: '📲', bg: '#5856d6', title: 'Ярлык на главный экран', sub: 'addToHomeScreen()', min: '8.0' },
+        { id: 'close', icon: '✖️', bg: '#8e8e93', title: 'Закрыть приложение', sub: 'close()' }
+      ]
+    },
+    {
+      title: 'Ссылки',
+      rows: [
+        { id: 'openLink', icon: '🌐', bg: '#2481cc', title: 'Открыть сайт', sub: 'openLink(): во внешнем браузере' },
+        { id: 'tgLink', icon: '✈️', bg: '#2481cc', title: 'Открыть @BotFather', sub: 'openTelegramLink(): ссылки t.me — внутри Telegram' }
+      ]
+    }
+  ];
+
+  var ROWS = {};
+  SECTIONS.forEach(function (s) { s.rows.forEach(function (r) { if (r.id) ROWS[r.id] = r; }); });
+
+  function rowHtml(r) {
+    var off = r.min && !supports(r.min);
+    var ic = '<span class="ic" style="background:' + r.bg + '">' + r.icon + '</span>';
+    var tag = r.min ? '<span class="tag">API ' + r.min + '</span>' : '';
+    if (r.chips) {
+      return '<div class="row' + (off ? ' off' : '') + '" style="cursor:default">' + ic +
+        '<span class="main"><span class="ttl">' + r.title + '</span><span class="chips">' +
+        r.items.map(function (c) { return '<button class="chipbtn" type="button" data-haptic="' + c[1] + '" data-min="' + r.min + '">' + c[0] + '</button>'; }).join('') +
+        '</span></span>' + tag + '</div>';
+    }
+    return '<button class="row' + (off ? ' off' : '') + '" type="button" data-action="' + r.id + '" data-min="' + (r.min || '') + '">' + ic +
+      '<span class="main"><span class="ttl">' + r.title + '</span><span class="sub">' + r.sub + '</span></span>' + tag +
+      (r.state ? '<span class="state" data-state="' + r.id + '"></span>' : '') + '</button>';
+  }
+  function renderSections() {
+    $('#sections').innerHTML = SECTIONS.map(function (s) {
+      return '<h2 class="sec-title">' + s.title + '</h2><div class="card">' + s.rows.map(rowHtml).join('') + '</div>' +
+        (s.note ? '<p class="note">' + s.note + '</p>' : '');
+    }).join('');
+  }
+  function refresh() {
+    document.querySelectorAll('[data-state]').forEach(function (el) {
+      var r = ROWS[el.getAttribute('data-state')];
+      var on = false;
+      try { on = !!r.state(); } catch (e) { /* объект может отсутствовать в старой версии */ }
+      el.textContent = on ? 'вкл' : 'выкл';
+      el.classList.toggle('on', on);
+    });
+  }
+
+  var ACTIONS = {
+    main: function () {
+      var b = tg.MainButton;
+      if (b.isVisible) b.hide();
+      else b.setParams({ text: 'Главная кнопка — нажми', is_visible: true, has_shine_effect: true });
+    },
+    secondary: function () {
+      var b = tg.SecondaryButton;
+      if (b.isVisible) b.hide();
+      else b.setParams({ text: 'Вторая', is_visible: true, position: 'left' });
+    },
+    back: function () { tg.BackButton.isVisible ? tg.BackButton.hide() : tg.BackButton.show(); },
+    settings: function () {
+      if (tg.SettingsButton.isVisible) tg.SettingsButton.hide();
+      else { tg.SettingsButton.show(); toast('Открой меню ⋮ в шапке — там появился пункт «Настройки»'); }
+    },
+    header: function () {
+      var list = supports('6.9') ? HEADER_COLORS : ['bg_color', 'secondary_bg_color'];
+      var c = list[headerIdx++ % list.length];
+      tg.setHeaderColor(c);
+      toast('Цвет шапки: ' + c);
+    },
+    alert: function () {
+      tg.showAlert('Это showAlert(). Пока окно открыто, страница ждёт.', function () { log('showAlert', 'закрыт'); });
+    },
+    confirm: function () {
+      tg.showConfirm('Купить молоко?', function (ok) { toast('Ответ: ' + (ok ? 'да' : 'нет')); });
+    },
+    popup: function () {
+      tg.showPopup({
+        title: 'Список покупок',
+        message: 'Что сделать с купленными позициями?',
+        buttons: [
+          { id: 'delete', type: 'destructive', text: 'Удалить' },
+          { id: 'keep', type: 'default', text: 'Оставить' },
+          { type: 'cancel' }
+        ]
+      }, function (id) { toast(id ? 'Нажата кнопка с id «' + id + '»' : 'Закрыли без выбора'); });
+    },
+    qr: function () {
+      tg.showScanQrPopup({ text: 'Наведи камеру на любой QR-код' }, function (text) {
+        toast('QR: ' + text);
+        log('QR распознан', text);
+        return true; // true — закрыть сканер
+      });
+    },
+    contact: function () {
+      tg.requestContact(function (ok) {
+        toast(ok ? 'Номер ушёл боту сообщением в чат' : 'Отказался делиться номером');
+      });
+    },
+    write: function () {
+      tg.requestWriteAccess(function (ok) { toast(ok ? 'Теперь бот может писать тебе первым' : 'Не разрешил'); });
+    },
+    expand: function () { tg.expand(); toast(tg.isExpanded ? 'Окно развёрнуто' : 'Запрошено развёртывание'); },
+    fullscreen: function () { tg.isFullscreen ? tg.exitFullscreen() : tg.requestFullscreen(); },
+    closing: function () {
+      if (tg.isClosingConfirmationEnabled) tg.disableClosingConfirmation();
+      else { tg.enableClosingConfirmation(); toast('Попробуй закрыть приложение — Telegram переспросит'); }
+    },
+    swipes: function () {
+      if (tg.isVerticalSwipesEnabled) { tg.disableVerticalSwipes(); toast('Свайп вниз больше не закрывает окно'); }
+      else tg.enableVerticalSwipes();
+    },
+    home: function () { tg.addToHomeScreen(); },
+    close: function () { tg.close(); },
+    openLink: function () { tg.openLink('https://core.telegram.org/bots/webapps'); },
+    tgLink: function () { tg.openTelegramLink('https://t.me/BotFather'); }
+  };
+
+  function run(name, min) {
+    if (min && !supports(min)) {
+      haptic('notification:warning');
+      toast('Нужен Telegram с API ' + min + ', у тебя ' + tg.version);
+      return;
+    }
+    try { ACTIONS[name](); }
+    catch (err) { log('Ошибка: ' + name, String(err && err.message || err)); toast('Ошибка: ' + (err && err.message || err)); }
+    refresh();
+  }
+
+  // Один обработчик кликов на всю страницу
+  document.addEventListener('click', function (e) {
+    var h = e.target.closest('[data-haptic]');
+    if (h) {
+      var min = h.getAttribute('data-min');
+      if (!supports(min)) { toast('Нужен Telegram с API ' + min); return; }
+      haptic(h.getAttribute('data-haptic'));
+      toast('Вибрация: ' + h.textContent);
+      return;
+    }
+    var t = e.target.closest('[data-toggle-item]');
+    if (t) {
+      var i = +t.getAttribute('data-toggle-item');
+      if (!items[i]) return;
+      items[i].d = !items[i].d;
+      haptic('selection');
+      saveList();
+      return;
+    }
+    var d = e.target.closest('[data-del-item]');
+    if (d) {
+      items.splice(+d.getAttribute('data-del-item'), 1);
+      haptic('impact:medium');
+      saveList();
+      return;
+    }
+    var a = e.target.closest('[data-action]');
+    if (a) run(a.getAttribute('data-action'), a.getAttribute('data-min'));
+  });
+
+  // ---------- Обработчики кнопок Telegram ----------
+  tg.MainButton.onClick(function () {
+    tg.MainButton.showProgress();
+    setTimeout(function () {
+      tg.MainButton.hideProgress();
+      haptic('notification:success');
+      toast('Главная кнопка: «действие» выполнено');
+    }, 1200);
+  });
+  if (supports('7.10') && tg.SecondaryButton) tg.SecondaryButton.onClick(function () { toast('Нажата вторая кнопка'); });
+  if (supports('6.1')) tg.BackButton.onClick(function () { toast('Нажата «Назад» — прячу её'); tg.BackButton.hide(); refresh(); });
+  if (supports('7.0')) tg.SettingsButton.onClick(function () {
+    if (supports('6.2')) tg.showAlert('Здесь были бы настройки приложения.');
+    else toast('Нажаты «Настройки»');
+  });
+
+  // ---------- Подписка на события Telegram ----------
+  var EVENTS = ['themeChanged', 'viewportChanged', 'mainButtonClicked', 'secondaryButtonClicked', 'backButtonClicked',
+    'settingsButtonClicked', 'popupClosed', 'qrTextReceived', 'scanQrPopupClosed', 'contactRequested',
+    'writeAccessRequested', 'fullscreenChanged', 'fullscreenFailed', 'homeScreenAdded', 'activated', 'deactivated',
+    'safeAreaChanged', 'contentSafeAreaChanged'];
+  EVENTS.forEach(function (ev) {
+    tg.onEvent(ev, function (data) {
+      if (ev === 'viewportChanged') { renderEnv(); if (!(data && data.isStateStable)) return; }
+      if (ev === 'themeChanged') { renderTheme(); renderEnv(); }
+      if (ev === 'fullscreenChanged' || ev === 'activated' || ev === 'deactivated') { renderEnv(); refresh(); }
+      if (ev === 'fullscreenFailed') toast('Полный экран недоступен: ' + (data && data.error));
+      log(ev, data);
+    });
+  });
+
+  // ---------- Старт ----------
+  renderEnv();
+  renderUser();
+  renderSections();
+  renderTheme();
+  refresh();
+  loadList();
+  log('ready', IN_TG ? 'открыто в Telegram' : 'режим имитации');
+
+  // =====================================================================
+  // Имитация Telegram.WebApp для обычного браузера.
+  // Тот же набор методов, но кнопки, шапку и диалоги рисует страница.
+  // =====================================================================
+  function createMock() {
+    var handlers = {};
+    var rootStyle = document.documentElement.style;
+    var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    var LIGHT = { bg_color: '#ffffff', text_color: '#000000', hint_color: '#8e8e93', link_color: '#2481cc', button_color: '#2481cc', button_text_color: '#ffffff', secondary_bg_color: '#efeff4', header_bg_color: '#ffffff', bottom_bar_bg_color: '#ffffff', accent_text_color: '#2481cc', section_bg_color: '#ffffff', section_header_text_color: '#6d6d72', subtitle_text_color: '#8e8e93', destructive_text_color: '#e53935' };
+    var DARK = { bg_color: '#1c1c1d', text_color: '#ffffff', hint_color: '#98989e', link_color: '#3e88f7', button_color: '#3e88f7', button_text_color: '#ffffff', secondary_bg_color: '#000000', header_bg_color: '#1c1c1d', bottom_bar_bg_color: '#1c1c1d', accent_text_color: '#3e88f7', section_bg_color: '#1c1c1d', section_header_text_color: '#8d8e93', subtitle_text_color: '#98989e', destructive_text_color: '#ef5b5b' };
+    var store = {};
+    var LS = 'tgmock:';
+    function lsGet(k) { try { return localStorage.getItem(LS + k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(LS + k, v); } catch (e) { /* хранилище браузера недоступно — живём в памяти */ } }
+    function lsDel(k) { try { localStorage.removeItem(LS + k); } catch (e) { /* ignore */ } }
+    function vib(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* ignore */ } }
+
+    function emit(ev, data) {
+      (handlers[ev] || []).slice().forEach(function (fn) {
+        try { fn.call(m, data); } catch (e) { console.error(e); }
+      });
+    }
+
+    function modal(o) {
+      return new Promise(function (resolve) {
+        var ov = document.createElement('div');
+        ov.className = 'mock-ov';
+        ov.innerHTML = '<div class="mock-modal">' + (o.title ? '<div class="mm-title">' + esc(o.title) + '</div>' : '') +
+          '<div class="mm-msg">' + esc(o.message) + '</div><div class="mm-btns"></div></div>';
+        var box = ov.querySelector('.mm-btns');
+        o.buttons.forEach(function (b) {
+          var el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'mm-btn' + (b.type === 'destructive' ? ' danger' : '') + (b.type === 'cancel' ? ' weak' : '');
+          el.textContent = b.text || ({ ok: 'OK', close: 'Закрыть', cancel: 'Отмена' }[b.type] || 'OK');
+          el.onclick = function () { ov.remove(); resolve(b.id === undefined ? '' : b.id); };
+          box.appendChild(el);
+        });
+        document.body.appendChild(ov);
+      });
+    }
+
+    function renderBar() {
+      var bar = document.getElementById('mockBar');
+      bar.innerHTML = '';
+      function mk(b, cls, ev) {
+        var el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'mb ' + cls + (b.isActive ? '' : ' dis') + (b.hasShineEffect && cls === 'pri' ? ' shine' : '');
+        el.textContent = b.isProgressVisible ? '⏳' : b.text;
+        el.onclick = function () { if (b.isActive && !b.isProgressVisible) emit(ev); };
+        return el;
+      }
+      var sb = m.SecondaryButton, mb = m.MainButton;
+      if (sb.isVisible) bar.appendChild(mk(sb, 'sec', 'secondaryButtonClicked'));
+      if (mb.isVisible) bar.appendChild(mk(mb, 'pri', 'mainButtonClicked'));
+      var vis = sb.isVisible || mb.isVisible;
+      bar.hidden = !vis;
+      document.body.classList.toggle('has-bar', vis);
+    }
+    function renderTop() {
+      document.getElementById('mockLeft').textContent = m.BackButton.isVisible ? '‹ Назад' : '✕ Закрыть';
+    }
+    function paintHeader() {
+      var top = document.getElementById('mockTop');
+      var c = m.headerColor;
+      var custom = c.charAt(0) === '#';
+      top.style.background = custom ? c : (m.themeParams[c] || '');
+      top.classList.toggle('custom', custom);
+    }
+    function applyTheme() {
+      m.colorScheme = mq && mq.matches ? 'dark' : 'light';
+      m.themeParams = m.colorScheme === 'dark' ? DARK : LIGHT;
+      Object.keys(m.themeParams).forEach(function (k) {
+        rootStyle.setProperty('--tg-theme-' + k.replace(/_/g, '-'), m.themeParams[k]);
+      });
+      paintHeader();
+    }
+
+    function bottomButton(ev, text) {
+      var b = {
+        text: text, isVisible: false, isActive: true, isProgressVisible: false, hasShineEffect: false, position: 'left',
+        setText: function (t) { b.text = t; renderBar(); return b; },
+        show: function () { b.isVisible = true; renderBar(); return b; },
+        hide: function () { b.isVisible = false; renderBar(); return b; },
+        enable: function () { b.isActive = true; renderBar(); return b; },
+        disable: function () { b.isActive = false; renderBar(); return b; },
+        showProgress: function () { b.isProgressVisible = true; renderBar(); return b; },
+        hideProgress: function () { b.isProgressVisible = false; renderBar(); return b; },
+        setParams: function (p) {
+          if ('text' in p) b.text = p.text;
+          if ('is_visible' in p) b.isVisible = !!p.is_visible;
+          if ('is_active' in p) b.isActive = !!p.is_active;
+          if ('has_shine_effect' in p) b.hasShineEffect = !!p.has_shine_effect;
+          if ('position' in p) b.position = p.position;
+          renderBar(); return b;
+        },
+        onClick: function (fn) { m.onEvent(ev, fn); return b; },
+        offClick: function (fn) { m.offEvent(ev, fn); return b; }
+      };
+      return b;
+    }
+    function headerButton(ev, onChange) {
+      var b = {
+        isVisible: false,
+        show: function () { b.isVisible = true; onChange(); return b; },
+        hide: function () { b.isVisible = false; onChange(); return b; },
+        onClick: function (fn) { m.onEvent(ev, fn); return b; },
+        offClick: function (fn) { m.offEvent(ev, fn); return b; }
+      };
+      return b;
+    }
+    function askAccess(title, message, yesText) {
+      return modal({ title: title, message: message, buttons: [{ type: 'cancel', id: 'no' }, { type: 'default', id: 'yes', text: yesText }] })
+        .then(function (id) { return id === 'yes'; });
+    }
+    function showClosed() {
+      var ov = document.createElement('div');
+      ov.className = 'mock-closed';
+      ov.innerHTML = '<div><h2>Приложение закрыто</h2><p>В Telegram окно бы просто исчезло, а код страницы остановился.</p>' +
+        '<button type="button" class="addbtn">Открыть снова</button></div>';
+      ov.querySelector('button').onclick = function () { ov.remove(); emit('activated'); };
+      document.body.appendChild(ov);
+    }
+
+    var user = { id: 123456789, first_name: 'Тестовый', last_name: 'пользователь', username: 'mock_user', language_code: 'ru' };
+    var authDate = Math.floor(Date.now() / 1000);
+
+    var m = {
+      platform: 'unknown',
+      version: '10.1',
+      colorScheme: 'light',
+      themeParams: LIGHT,
+      isExpanded: false,
+      isFullscreen: false,
+      isActive: true,
+      isClosingConfirmationEnabled: false,
+      isVerticalSwipesEnabled: true,
+      headerColor: 'secondary_bg_color',
+      viewportHeight: window.innerHeight,
+      viewportStableHeight: window.innerHeight,
+      initDataUnsafe: { query_id: 'MOCK', user: user, auth_date: authDate },
+      initData: 'query_id=MOCK&user=' + encodeURIComponent(JSON.stringify(user)) + '&auth_date=' + authDate + '&hash=mock_not_signed',
+
+      isVersionAtLeast: function (v) { return cmpVer(m.version, v) >= 0; },
+      onEvent: function (ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); },
+      offEvent: function (ev, fn) { handlers[ev] = (handlers[ev] || []).filter(function (f) { return f !== fn; }); },
+      ready: function () {},
+      expand: function () { m.isExpanded = true; emit('viewportChanged', { isStateStable: true }); },
+      close: function () {
+        if (!m.isClosingConfirmationEnabled) { showClosed(); return; }
+        modal({ title: 'Закрыть приложение?', message: 'Несохранённые изменения могут потеряться.',
+          buttons: [{ type: 'cancel', id: 'no' }, { type: 'destructive', id: 'yes', text: 'Закрыть' }] })
+          .then(function (id) { if (id === 'yes') showClosed(); });
+      },
+      setHeaderColor: function (c) { m.headerColor = c; paintHeader(); },
+      setBackgroundColor: function () {},
+      setBottomBarColor: function () {},
+      enableClosingConfirmation: function () { m.isClosingConfirmationEnabled = true; },
+      disableClosingConfirmation: function () { m.isClosingConfirmationEnabled = false; },
+      enableVerticalSwipes: function () { m.isVerticalSwipesEnabled = true; },
+      disableVerticalSwipes: function () { m.isVerticalSwipesEnabled = false; },
+      requestFullscreen: function () {
+        var el = document.documentElement;
+        if (!el.requestFullscreen) { emit('fullscreenFailed', { error: 'UNSUPPORTED' }); return; }
+        el.requestFullscreen().catch(function () { emit('fullscreenFailed', { error: 'UNSUPPORTED' }); });
+      },
+      exitFullscreen: function () {
+        if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+      },
+      addToHomeScreen: function () {
+        modal({ message: 'В Telegram на телефоне здесь появится запрос «Добавить ярлык на главный экран».', buttons: [{ type: 'ok' }] });
+      },
+      showAlert: function (message, cb) {
+        modal({ message: message, buttons: [{ type: 'ok', id: 'ok' }] }).then(function () { if (cb) cb(); });
+      },
+      showConfirm: function (message, cb) {
+        modal({ message: message, buttons: [{ type: 'cancel', id: 'cancel' }, { type: 'ok', id: 'ok' }] })
+          .then(function (id) { if (cb) cb(id === 'ok'); });
+      },
+      showPopup: function (p, cb) {
+        modal({ title: p.title, message: p.message, buttons: p.buttons && p.buttons.length ? p.buttons : [{ type: 'close' }] })
+          .then(function (id) { emit('popupClosed', { button_id: id }); if (cb) cb(id); });
+      },
+      showScanQrPopup: function () {
+        modal({ title: 'Сканер QR', message: 'В браузере камеры нет. В Telegram на телефоне здесь откроется камера.', buttons: [{ type: 'close' }] })
+          .then(function () { emit('scanQrPopupClosed'); });
+      },
+      closeScanQrPopup: function () {},
+      requestContact: function (cb) {
+        askAccess('Поделиться номером?', 'Бот получит твой номер телефона сообщением в чат.', 'Поделиться').then(function (ok) {
+          emit('contactRequested', { status: ok ? 'sent' : 'cancelled' });
+          if (cb) cb(ok);
+        });
+      },
+      requestWriteAccess: function (cb) {
+        askAccess('Разрешить боту писать?', 'Бот сможет присылать тебе сообщения первым.', 'Разрешить').then(function (ok) {
+          emit('writeAccessRequested', { status: ok ? 'allowed' : 'cancelled' });
+          if (cb) cb(ok);
+        });
+      },
+      openLink: function (url) { window.open(url, '_blank', 'noopener'); },
+      openTelegramLink: function (url) { window.open(url, '_blank', 'noopener'); },
+      HapticFeedback: {
+        impactOccurred: function (s) { vib({ light: 10, medium: 20, heavy: 35, rigid: 15, soft: 12 }[s] || 15); },
+        notificationOccurred: function (t) { vib(t === 'error' ? [30, 60, 30, 60, 30] : t === 'warning' ? [25, 80, 25] : [15, 60, 25]); },
+        selectionChanged: function () { vib(6); }
+      },
+      CloudStorage: {
+        setItem: function (k, v, cb) { setTimeout(function () { store[k] = String(v); lsSet(k, v); if (cb) cb(null, true); }, 30); },
+        getItem: function (k, cb) { setTimeout(function () { var v = k in store ? store[k] : lsGet(k); cb(null, v == null ? '' : v); }, 30); },
+        removeItem: function (k, cb) { setTimeout(function () { delete store[k]; lsDel(k); if (cb) cb(null, true); }, 30); },
+        getKeys: function (cb) { setTimeout(function () { cb(null, Object.keys(store)); }, 30); }
+      }
+    };
+    m.MainButton = bottomButton('mainButtonClicked', 'Продолжить');
+    m.SecondaryButton = bottomButton('secondaryButtonClicked', 'Отмена');
+    m.BackButton = headerButton('backButtonClicked', renderTop);
+    m.SettingsButton = headerButton('settingsButtonClicked', function () {});
+
+    // Подключаем нарисованную «шапку Telegram»
+    document.body.classList.add('mock');
+    document.getElementById('mockTop').hidden = false;
+    document.getElementById('mockNote').hidden = false;
+    document.getElementById('mockLeft').onclick = function () {
+      if (m.BackButton.isVisible) emit('backButtonClicked'); else m.close();
+    };
+    document.getElementById('mockMenu').onclick = function () {
+      if (m.SettingsButton.isVisible) emit('settingsButtonClicked');
+      else modal({ title: 'Меню Telegram', message: 'Здесь пункты Telegram: «Обновить», «Добавить на главный экран»…\nПункт «Настройки» появится, если включить SettingsButton.', buttons: [{ type: 'ok' }] });
+    };
+    document.addEventListener('fullscreenchange', function () {
+      m.isFullscreen = !!document.fullscreenElement;
+      emit('fullscreenChanged', { isFullscreen: m.isFullscreen });
+    });
+    window.addEventListener('resize', function () {
+      m.viewportHeight = m.viewportStableHeight = window.innerHeight;
+      emit('viewportChanged', { isStateStable: true });
+    });
+    if (mq) {
+      var onScheme = function () { applyTheme(); emit('themeChanged'); };
+      if (mq.addEventListener) mq.addEventListener('change', onScheme); else if (mq.addListener) mq.addListener(onScheme);
+    }
+    applyTheme();
+    renderTop();
+    renderBar();
+    return m;
+  }
+})();
+</script>
+</body>
+</html>
