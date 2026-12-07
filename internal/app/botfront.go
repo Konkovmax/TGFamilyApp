@@ -23,6 +23,9 @@ func (a *App) pollBot(ctx context.Context) {
 		a.log.Error("бот не отвечает — проверь BOT_TOKEN", "err", err)
 	} else {
 		a.log.Info("бот подключён", "username", me.Username)
+		a.botMu.Lock()
+		a.botName = me.Username
+		a.botMu.Unlock()
 	}
 	var offset int64
 	for ctx.Err() == nil {
@@ -104,7 +107,7 @@ func (a *App) handleMessage(ctx context.Context, msg *tg.Message) {
 			"• Нажми «Открыть», чтобы зайти в приложение.\n"+
 			"• Или просто пришли мне текст — «молоко, хлеб» — и я добавлю это в покупки. Можно пересылать сообщения из чатов.\n"+
 			"• <code>дела: ...</code> — добавить в дела, <code>дети: ...</code> — в дела детей.\n"+
-			"• /list — что купить.", a.openKeyboard())
+			"• /list — что купить."+a.directLinkLine(), a.openKeyboard())
 		return
 	}
 
@@ -222,4 +225,15 @@ func shoppingListText(st *state.State) string {
 		}
 	}
 	return b.String()
+}
+
+// directLinkLine — строка с прямой ссылкой на приложение (если знаем username бота).
+func (a *App) directLinkLine() string {
+	a.botMu.Lock()
+	name := a.botName
+	a.botMu.Unlock()
+	if name == "" {
+		return ""
+	}
+	return "\n\nПрямая ссылка на приложение (можно сохранить или переслать): https://t.me/" + name + "?startapp"
 }

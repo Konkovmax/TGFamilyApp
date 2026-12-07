@@ -53,6 +53,9 @@ type App struct {
 	latest   string
 	latestAt time.Time
 
+	botMu   sync.Mutex
+	botName string // username бота — для прямой ссылки на приложение
+
 	trMu             sync.Mutex
 	trBackoff        time.Time // до этого времени не повторяем переводы (упёрлись в лимит)
 	trLastErr        string
@@ -905,6 +908,7 @@ type View struct {
 	Cards       []state.Card        `json:"cards"`
 	Translator  string              `json:"translator"`
 	TrError     string              `json:"translator_error,omitempty"`
+	BotUsername string              `json:"bot_username,omitempty"`
 }
 
 // Rev — текущая версия данных (для опроса).
@@ -925,6 +929,9 @@ func (a *App) ViewFor(uid int64) (View, error) {
 		v.Translator = a.tr.Name()
 		v.TrError = a.TranslatorError()
 	}
+	a.botMu.Lock()
+	v.BotUsername = a.botName
+	a.botMu.Unlock()
 	for _, m := range st.Members {
 		if m.Status == state.StatusApproved || me.Admin {
 			v.Members = append(v.Members, MemberView{

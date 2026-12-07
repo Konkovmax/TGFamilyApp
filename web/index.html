@@ -1218,6 +1218,7 @@
   }
   $('#openSettings').onclick = openSettings;
   if (supports('7.0')) { tg.SettingsButton.show(); tg.SettingsButton.onClick(openSettings); }
+  if (supports('8.0')) tg.onEvent('homeScreenAdded', () => { haptic('notify', 'success'); toast('Значок добавлен на главный экран'); renderSettings(); });
 
   function renderSettings() {
     const box = $('#setBody');
@@ -1227,6 +1228,15 @@
       '<div class="field sw"><span>Уведомления о новых покупках и делах<br><span class="small">пачкой, через 10 минут после последнего добавления</span></span><input type="checkbox" id="sNotify"' + (m.notify ? ' checked' : '') + '></div>' +
       '<div class="field">' + (m.can_message ? '<span class="small">✓ Бот может присылать тебе сообщения</span>' : '<span class="small">Бот пока не может тебе писать.</span> <button class="linkbtn" type="button" id="sAllow">Разрешить</button>') + '</div>' +
       '</div>';
+
+    // Быстрый доступ: прямая ссылка и ярлык на главном экране.
+    const link = V.bot_username ? 'https://t.me/' + V.bot_username + '?startapp' : '';
+    html += '<div class="sec"><h2>Быстрый доступ</h2></div><div class="card">';
+    if (supports('8.0')) html += '<div class="field"><button class="linkbtn" id="sHome" type="button">📲 Добавить значок на главный экран</button><div class="small" id="sHomeStatus">Значок откроет приложение сразу, без поиска чата.</div></div>';
+    if (link) html += '<div class="field"><label class="l">Прямая ссылка — открывает приложение сразу</label><div class="mono" style="word-break:break-all">' + esc(link) + '</div>' +
+      '<div style="margin-top:6px"><button class="linkbtn" id="sCopy" type="button">Скопировать</button> &nbsp; <button class="linkbtn" id="sShare" type="button">Отправить в чат</button></div></div>';
+    if (!supports('8.0') && !link) html += '<div class="field small">Ссылка появится, когда сервер подключится к боту.</div>';
+    html += '</div>';
 
     html += '<div class="sec"><h2>Семья</h2></div><div class="card">' + V.members.map((x) => {
       let badges = '';
@@ -1261,6 +1271,26 @@
     box.innerHTML = html;
 
     $('#sNotify').onchange = (x) => change(null, () => api('POST', '/api/me', { notify: x.target.checked }));
+    if ($('#sHome')) {
+      const st = $('#sHomeStatus');
+      const showStatus = (s) => {
+        if (s === 'added') st.textContent = '✓ Значок уже на главном экране.';
+        else if (s === 'unsupported') st.textContent = 'На этом устройстве не поддерживается — открой приложение на телефоне.';
+      };
+      try { tg.checkHomeScreenStatus(showStatus); } catch (e) { /* старый Telegram */ }
+      $('#sHome').onclick = () => tg.addToHomeScreen();
+    }
+    if ($('#sCopy')) {
+      $('#sCopy').onclick = () => {
+        const done = () => toast('Ссылка скопирована');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done).catch(() => toast(link));
+        else toast(link);
+      };
+      $('#sShare').onclick = () => {
+        const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent('Наше семейное приложение: покупки, дела, события');
+        if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url, '_blank');
+      };
+    }
     if ($('#sAllow')) $('#sAllow').onclick = allowWrite;
     box.onclick = (x) => {
       const mb = x.target.closest('[data-mem]');
