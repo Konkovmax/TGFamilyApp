@@ -205,10 +205,13 @@ func (a *App) notifyAdminsAboutRequest(ctx context.Context, m state.Member) {
 		who += " (@" + tg.Esc(m.Username) + ")"
 	}
 	text := fmt.Sprintf("🔔 <b>%s</b> просит доступ к семейному приложению.\nID: <code>%d</code>", who, m.ID)
-	kb := &tg.Keyboard{InlineKeyboard: [][]tg.Button{{
-		{Text: "✅ Разрешить", CallbackData: fmt.Sprintf("acc:ok:%d", m.ID)},
-		{Text: "❌ Отклонить", CallbackData: fmt.Sprintf("acc:no:%d", m.ID)},
-	}}}
+	kb := &tg.Keyboard{InlineKeyboard: [][]tg.Button{
+		{
+			{Text: "✅ Взрослый", CallbackData: fmt.Sprintf("acc:ok:%d", m.ID)},
+			{Text: "👶 Ребёнок", CallbackData: fmt.Sprintf("acc:kid:%d", m.ID)},
+		},
+		{{Text: "❌ Отклонить", CallbackData: fmt.Sprintf("acc:no:%d", m.ID)}},
+	}}
 	var refs []msgRef
 	for _, admin := range a.store.Snapshot().Approved() {
 		if !admin.Admin {
@@ -230,7 +233,8 @@ func (a *App) notifyAdminsAboutRequest(ctx context.Context, m state.Member) {
 }
 
 // Decide — администратор разрешил или отклонил доступ.
-func (a *App) Decide(ctx context.Context, adminID, userID int64, approve bool) (state.Member, error) {
+// kid=true — одобрить как ребёнка.
+func (a *App) Decide(ctx context.Context, adminID, userID int64, approve, kid bool) (state.Member, error) {
 	var target, admin state.Member
 	_, err := a.store.Update(func(st *state.State) error {
 		ad := st.Member(adminID)
@@ -250,6 +254,10 @@ func (a *App) Decide(ctx context.Context, adminID, userID int64, approve bool) (
 				m.JoinedAt = &now
 			}
 			m.Status = state.StatusApproved
+			m.Kid = kid && !a.cfg.Admins[userID]
+			if m.Kid {
+				m.Admin = false
+			}
 		} else {
 			m.Status, m.Admin = state.StatusDenied, false
 		}
@@ -261,6 +269,9 @@ func (a *App) Decide(ctx context.Context, adminID, userID int64, approve bool) (
 	}
 
 	verdict := "✅ Доступ открыт"
+	if approve && target.Kid {
+		verdict = "👶 Доступ открыт (ребёнок)"
+	}
 	if !approve {
 		verdict = "❌ Доступ отклонён"
 	}
@@ -282,7 +293,7 @@ func (a *App) Decide(ctx context.Context, adminID, userID int64, approve bool) (
 }
 
 // SetMember — администратор меняет статус или права участника из настроек.
-func (a *App) SetMember(adminID, userID int64, status *state.Status, admin *bool) error {
+func (a *App) SetMember(adminID, userID int64, status *state.Status, admin, kid *bool) error {
 	_, err := a.store.Update(func(st *state.State) error {
 		ad := st.Member(adminID)
 		if ad == nil || !ad.Admin || ad.Status != state.StatusApproved {
@@ -304,8 +315,14 @@ func (a *App) SetMember(adminID, userID int64, status *state.Status, admin *bool
 				m.Admin = false
 			}
 		}
+		if kid != nil {
+			m.Kid = *kid
+		}
 		if admin != nil {
 			m.Admin = *admin && m.Status == state.StatusApproved
+		}
+		if m.Kid {
+			m.Admin = false // у ребёнка нет прав администратора
 		}
 		return nil
 	})
@@ -378,6 +395,8 @@ type AddReq struct {
 	Category string   `json:"category"`
 	Points   int      `json:"points"`
 	Always   bool     `json:"always"`
+	Owner    int64    `json:"owner"`    // желание: для какого ребёнка
+	Priority int      `json:"priority"` // желание: 1…3
 }
 
 // AddItems добавляет позиции: переводит, раскладывает по категориям, ставит в очередь уведомлений.
@@ -403,6 +422,9 @@ func (a *App) AddItems(ctx context.Context, u state.Member, r AddReq) ([]int64, 
 	if r.Points > 100 {
 		r.Points = 100
 	}
+	if r.Priority < 1 || r.Priority > 3 {
+		r.Priority = 2
+	}
 
 	tctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -420,6 +442,13 @@ func (a *App) AddItems(ctx context.Context, u state.Member, r AddReq) ([]int64, 
 
 	var ids []int64
 	_, err := a.store.Update(func(st *state.State) error {
+		if r.List == state.ListWish {
+			o := st.Member(r.Owner)
+			if o == nil || o.Status != state.StatusApproved || !o.Kid {
+				return fmt.Errorf("%w: выбери, для какого ребёнка желание", state.ErrInvalid)
+			}
+			r.Category = ""
+		}
 		for k, v := range newCache {
 			st.TrCache[k] = v
 		}
@@ -429,7 +458,7 @@ func (a *App) AddItems(ctx context.Context, u state.Member, r AddReq) ([]int64, 
 			if !st.HasCategory(r.List, cat) {
 				cat = ""
 			}
-			if cat == "" {
+			if cat == "" && r.List != state.ListWish {
 				if c, ok := st.CatMemory[state.MemoryKey(r.List, t.en)]; ok && st.HasCategory(r.List, c) {
 					cat = c
 				}
@@ -442,6 +471,9 @@ func (a *App) AddItems(ctx context.Context, u state.Member, r AddReq) ([]int64, 
 			if r.List == state.ListKids {
 				it.Points, it.Always = r.Points, r.Always
 			}
+			if r.List == state.ListWish {
+				it.Owner, it.Priority = r.Owner, r.Priority
+			}
 			st.Items = append(st.Items, it)
 			ids = append(ids, it.ID)
 		}
@@ -450,7 +482,7 @@ func (a *App) AddItems(ctx context.Context, u state.Member, r AddReq) ([]int64, 
 	if err != nil {
 		return nil, err
 	}
-	if r.List != state.ListKids {
+	if r.List == state.ListShop || r.List == state.ListTodo {
 		a.notifier.add(u.ID, ids, a.now())
 	}
 	return ids, nil
@@ -466,10 +498,11 @@ type ItemPatch struct {
 	TextRU   *string  `json:"text_ru"` // ручное исправление: русский
 	Points   *int     `json:"points"`
 	Always   *bool    `json:"always"`
+	Priority *int     `json:"priority"`
 }
 
-// UpdateItem меняет позицию.
-func (a *App) UpdateItem(ctx context.Context, id int64, p ItemPatch) error {
+// UpdateItem меняет позицию. u — кто меняет (дети не могут отмечать желания подаренными).
+func (a *App) UpdateItem(ctx context.Context, u state.Member, id int64, p ItemPatch) error {
 	var en, ru string
 	var pending bool
 	newCache := map[string]string{}
@@ -487,11 +520,17 @@ func (a *App) UpdateItem(ctx context.Context, id int64, p ItemPatch) error {
 		if it == nil {
 			return state.ErrNotFound
 		}
+		if it.List == state.ListWish && p.Done != nil && u.Kid {
+			return fmt.Errorf("%w: отмечать подарки могут только взрослые", state.ErrForbidden)
+		}
 		for k, v := range newCache {
 			st.TrCache[k] = v
 		}
 		if p.Text != nil {
 			it.Text, it.TextRU, it.Pending, it.Fixed = en, ru, pending, false
+		}
+		if p.Priority != nil && *p.Priority >= 1 && *p.Priority <= 3 {
+			it.Priority = *p.Priority
 		}
 		if p.TextEN != nil || p.TextRU != nil {
 			newEN, newRU := it.Text, it.TextRU
@@ -638,9 +677,12 @@ type CategoryReq struct {
 	NewName string `json:"new_name"`
 }
 
-func (a *App) Category(r CategoryReq) error {
-	if !state.ValidList(r.List) {
+func (a *App) Category(u state.Member, r CategoryReq) error {
+	if !state.ValidCategoryList(r.List) {
 		return state.ErrInvalid
+	}
+	if r.List == state.ListJournal && u.Kid {
+		return state.ErrForbidden
 	}
 	r.Name, r.NewName = CleanText(r.Name), CleanText(r.NewName)
 	_, err := a.store.Update(func(st *state.State) error {
@@ -670,6 +712,13 @@ func (a *App) Category(r CategoryReq) error {
 					st.Items[i].Category = r.NewName
 				}
 			}
+			if r.List == state.ListJournal {
+				for i := range st.Journal {
+					if st.Journal[i].Topic == r.Name {
+						st.Journal[i].Topic = r.NewName
+					}
+				}
+			}
 			for k, v := range st.CatMemory {
 				if v == r.Name && strings.HasPrefix(k, r.List+"|") {
 					st.CatMemory[k] = r.NewName
@@ -683,6 +732,13 @@ func (a *App) Category(r CategoryReq) error {
 			for i := range st.Items {
 				if st.Items[i].List == r.List && st.Items[i].Category == r.Name {
 					st.Items[i].Category = ""
+				}
+			}
+			if r.List == state.ListJournal {
+				for i := range st.Journal {
+					if st.Journal[i].Topic == r.Name {
+						st.Journal[i].Topic = "" // записи остаются, просто без темы
+					}
 				}
 			}
 			for k, v := range st.CatMemory {
@@ -892,6 +948,7 @@ type MemberView struct {
 	Username   string       `json:"username,omitempty"`
 	Status     state.Status `json:"status"`
 	Admin      bool         `json:"admin"`
+	Kid        bool         `json:"kid,omitempty"`
 	CanMessage bool         `json:"can_message"`
 	Fixed      bool         `json:"fixed,omitempty"` // администратор из .env — менять нельзя
 }
@@ -906,6 +963,7 @@ type View struct {
 	Completions []state.Completion  `json:"completions"`
 	Events      []state.Event       `json:"events"`
 	Cards       []state.Card        `json:"cards"`
+	Journal     []state.Entry       `json:"journal,omitempty"` // только взрослым
 	Translator  string              `json:"translator"`
 	TrError     string              `json:"translator_error,omitempty"`
 	BotUsername string              `json:"bot_username,omitempty"`
@@ -925,6 +983,24 @@ func (a *App) ViewFor(uid int64) (View, error) {
 		Rev: st.Rev, Me: *me, Items: st.Items, Categories: st.Categories,
 		Completions: st.Completions, Events: st.Events, Cards: []state.Card{}, Members: []MemberView{},
 	}
+	if me.Kid {
+		// Детям — без журнала, а подаренные желания выглядят как ещё не подаренные (сюрприз).
+		v.Categories = map[string][]string{}
+		for k, c := range st.Categories {
+			if k != state.ListJournal {
+				v.Categories[k] = c
+			}
+		}
+		v.Items = make([]state.Item, len(st.Items))
+		copy(v.Items, st.Items)
+		for i := range v.Items {
+			if v.Items[i].List == state.ListWish && v.Items[i].Done {
+				v.Items[i].Done, v.Items[i].DoneAt = false, nil
+			}
+		}
+	} else {
+		v.Journal = st.Journal
+	}
 	if a.tr != nil {
 		v.Translator = a.tr.Name()
 		v.TrError = a.TranslatorError()
@@ -936,7 +1012,7 @@ func (a *App) ViewFor(uid int64) (View, error) {
 		if m.Status == state.StatusApproved || me.Admin {
 			v.Members = append(v.Members, MemberView{
 				ID: m.ID, Name: m.Name, Username: m.Username, Status: m.Status,
-				Admin: m.Admin, CanMessage: m.CanMessage, Fixed: a.cfg.Admins[m.ID],
+				Admin: m.Admin, Kid: m.Kid, CanMessage: m.CanMessage, Fixed: a.cfg.Admins[m.ID],
 			})
 		}
 	}

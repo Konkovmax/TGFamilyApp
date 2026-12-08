@@ -159,10 +159,10 @@ func TestAccessRequestFlow(t *testing.T) {
 func TestBotAddAndBatchedNotification(t *testing.T) {
 	a, ft, now := setup(t)
 	ctx := context.Background()
-	a.Touch(auth.User{ID: adminID, FirstName: "Макс"})
+	admin, _ := a.Touch(auth.User{ID: adminID, FirstName: "Макс"})
 	a.HandleUpdate(ctx, msgUpdate(adminID, "Макс", "/start"))
 	a.RequestAccess(ctx, auth.User{ID: wifeID, FirstName: "Анна"}, true)
-	a.Decide(ctx, adminID, wifeID, true)
+	a.Decide(ctx, adminID, wifeID, true, false)
 
 	// Жена пишет боту два сообщения подряд.
 	ft.reset()
@@ -187,7 +187,7 @@ func TestBotAddAndBatchedNotification(t *testing.T) {
 	// Хлеб успели купить — его в уведомлении быть не должно.
 	breadID := st.Items[1].ID
 	done := true
-	a.UpdateItem(ctx, breadID, ItemPatch{Done: &done})
+	a.UpdateItem(ctx, admin, breadID, ItemPatch{Done: &done})
 
 	*now = now.Add(6 * time.Minute)
 	a.flushNotifications(ctx)
@@ -288,19 +288,19 @@ func TestCategoriesAndMemory(t *testing.T) {
 	admin, _ := a.Touch(auth.User{ID: adminID, FirstName: "Макс"})
 	ids, _ := a.AddItems(ctx, admin, AddReq{List: state.ListShop, Texts: []string{"молоко"}})
 	cat := "Продукты"
-	a.UpdateItem(ctx, ids[0], ItemPatch{Category: &cat})
+	a.UpdateItem(ctx, admin, ids[0], ItemPatch{Category: &cat})
 	// В следующий раз молоко само попадёт в «Продукты».
 	ids2, _ := a.AddItems(ctx, admin, AddReq{List: state.ListShop, Texts: []string{"молоко"}})
 	if c := a.store.Snapshot().Item(ids2[0]).Category; c != "Продукты" {
 		t.Fatalf("категория не запомнилась: %q", c)
 	}
-	if err := a.Category(CategoryReq{List: state.ListShop, Op: "rename", Name: "Продукты", NewName: "Еда"}); err != nil {
+	if err := a.Category(admin, CategoryReq{List: state.ListShop, Op: "rename", Name: "Продукты", NewName: "Еда"}); err != nil {
 		t.Fatal(err)
 	}
 	if c := a.store.Snapshot().Item(ids[0]).Category; c != "Еда" {
 		t.Fatalf("переименование не дошло до позиций: %q", c)
 	}
-	a.Category(CategoryReq{List: state.ListShop, Op: "delete", Name: "Еда"})
+	a.Category(admin, CategoryReq{List: state.ListShop, Op: "delete", Name: "Еда"})
 	if c := a.store.Snapshot().Item(ids[0]).Category; c != "" {
 		t.Fatalf("после удаления категории позиция должна стать без категории: %q", c)
 	}
@@ -348,7 +348,7 @@ func TestManualFixAndRetranslate(t *testing.T) {
 	}
 	// Исправили вручную — запоминается для следующего раза.
 	en := "persimmon"
-	if err := a.UpdateItem(ctx, ids[0], ItemPatch{TextEN: &en}); err != nil {
+	if err := a.UpdateItem(ctx, admin, ids[0], ItemPatch{TextEN: &en}); err != nil {
 		t.Fatal(err)
 	}
 	it := a.store.Snapshot().Item(ids[0])
@@ -376,5 +376,162 @@ func TestManualFixAndRetranslate(t *testing.T) {
 	}
 	if st.Item(ids[0]).Text != "persimmon" || st.Item(again[0]).Text != "persimmon" {
 		t.Fatalf("ручное исправление должно оставаться важнее сервиса: %q, %q", st.Item(ids[0]).Text, st.Item(again[0]).Text)
+	}
+}
+
+// ---------- Дети, желания, журнал ----------
+
+func approveKid(t *testing.T, a *App, ctx context.Context) state.Member {
+	t.Helper()
+	a.Touch(auth.User{ID: adminID, FirstName: "Макс"})
+	if _, err := a.RequestAccess(ctx, auth.User{ID: kidID, FirstName: "Миша"}, true); err != nil {
+		t.Fatal(err)
+	}
+	a.HandleUpdate(ctx, tg.Update{CallbackQuery: &tg.CallbackQuery{ID: "qk", From: tg.User{ID: adminID}, Data: "acc:kid:300"}})
+	k := a.Member(kidID)
+	if k == nil || k.Status != state.StatusApproved || !k.Kid || k.Admin {
+		t.Fatalf("ребёнок не одобрен как ребёнок: %+v", k)
+	}
+	return *k
+}
+
+func TestKidApprovalButton(t *testing.T) {
+	a, ft, _ := setup(t)
+	ctx := context.Background()
+	a.Touch(auth.User{ID: adminID, FirstName: "Макс"})
+	a.HandleUpdate(ctx, msgUpdate(adminID, "Макс", "/start"))
+	ft.reset()
+	approveKid(t, a, ctx)
+	kb, _ := json.Marshal(ft.sent("sendMessage")[0].Params["reply_markup"])
+	for _, want := range []string{"acc:ok:300", "acc:kid:300", "acc:no:300"} {
+		if !strings.Contains(string(kb), want) {
+			t.Fatalf("нет кнопки %s: %s", want, kb)
+		}
+	}
+	// Ребёнка нельзя сделать администратором.
+	yes := true
+	a.SetMember(adminID, kidID, nil, &yes, nil)
+	if a.Member(kidID).Admin {
+		t.Fatal("ребёнок стал администратором")
+	}
+	// Переключение роли на «взрослый».
+	no := false
+	a.SetMember(adminID, kidID, nil, nil, &no)
+	if a.Member(kidID).Kid {
+		t.Fatal("роль не сменилась")
+	}
+}
+
+func TestWishlist(t *testing.T) {
+	a, _, _ := setup(t)
+	ctx := context.Background()
+	kid := approveKid(t, a, ctx)
+	admin := *a.Member(adminID)
+
+	// Желание без ребёнка-владельца не принимается.
+	if _, err := a.AddItems(ctx, admin, AddReq{List: state.ListWish, Texts: []string{"Лошади"}, Owner: adminID}); err == nil {
+		t.Fatal("желание взрослому приняли")
+	}
+	ids, err := a.AddItems(ctx, kid, AddReq{List: state.ListWish, Texts: []string{"Лошади"}, Owner: kidID, Priority: 1, Category: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := a.store.Snapshot().Item(ids[0])
+	if it.Owner != kidID || it.Priority != 1 || it.Category != "" || it.CreatedAt.IsZero() {
+		t.Fatalf("желание: %+v", it)
+	}
+	// Ребёнок не может отметить «подарено», взрослый может.
+	done := true
+	if err := a.UpdateItem(ctx, kid, ids[0], ItemPatch{Done: &done}); err == nil {
+		t.Fatal("ребёнок отметил подарок")
+	}
+	if err := a.UpdateItem(ctx, admin, ids[0], ItemPatch{Done: &done}); err != nil {
+		t.Fatal(err)
+	}
+	// Взрослый видит «подарено», ребёнок — нет.
+	va, _ := a.ViewFor(adminID)
+	vk, _ := a.ViewFor(kidID)
+	find := func(v View) state.Item {
+		for _, x := range v.Items {
+			if x.ID == ids[0] {
+				return x
+			}
+		}
+		t.Fatal("желание не найдено")
+		return state.Item{}
+	}
+	if !find(va).Done || find(vk).Done {
+		t.Fatalf("подарено: взрослый %v, ребёнок %v", find(va).Done, find(vk).Done)
+	}
+	if !a.store.Snapshot().Item(ids[0]).Done {
+		t.Fatal("ViewFor испортил хранилище")
+	}
+	// Приоритет меняется.
+	p := 3
+	a.UpdateItem(ctx, kid, ids[0], ItemPatch{Priority: &p})
+	if a.store.Snapshot().Item(ids[0]).Priority != 3 {
+		t.Fatal("приоритет не поменялся")
+	}
+}
+
+func TestJournal(t *testing.T) {
+	a, _, now := setup(t)
+	ctx := context.Background()
+	kid := approveKid(t, a, ctx)
+	admin := *a.Member(adminID)
+
+	if err := a.AddEntry(kid, EntryReq{Text: "секрет"}); err == nil {
+		t.Fatal("ребёнок записал в журнал")
+	}
+	if err := a.AddEntry(admin, EntryReq{Text: ""}); err == nil {
+		t.Fatal("пустая запись принята")
+	}
+	if err := a.AddEntry(admin, EntryReq{Text: "без темы"}); err != nil {
+		t.Fatal(err)
+	}
+	// Тема должна существовать.
+	if err := a.AddEntry(admin, EntryReq{Text: "x", Topic: "Обещания"}); err == nil {
+		t.Fatal("запись с несуществующей темой принята")
+	}
+	if err := a.Category(kid, CategoryReq{List: state.ListJournal, Op: "add", Name: "Обещания"}); err == nil {
+		t.Fatal("ребёнок создал тему журнала")
+	}
+	if err := a.Category(admin, CategoryReq{List: state.ListJournal, Op: "add", Name: "Обещания"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.AddEntry(admin, EntryReq{Text: "папа не выполнил обещание", Topic: "Обещания", At: "2026-12-01T09:30"}); err != nil {
+		t.Fatal(err)
+	}
+	st := a.store.Snapshot()
+	if len(st.Journal) != 2 {
+		t.Fatalf("записи: %+v", st.Journal)
+	}
+	e := st.Journal[1]
+	want := time.Date(2026, 12, 1, 9, 30, 0, 0, now.Location())
+	if e.Topic != "Обещания" || !e.At.Equal(want) || e.By != adminID {
+		t.Fatalf("запись: %+v", e)
+	}
+	if !st.Journal[0].At.Equal(now.UTC()) {
+		t.Fatalf("дата по умолчанию: %v", st.Journal[0].At)
+	}
+	// Дети не видят журнал и его темы.
+	vk, _ := a.ViewFor(kidID)
+	if vk.Journal != nil || vk.Categories[state.ListJournal] != nil {
+		t.Fatal("ребёнок видит журнал")
+	}
+	if va, _ := a.ViewFor(adminID); len(va.Journal) != 2 {
+		t.Fatal("взрослый не видит журнал")
+	}
+	// Переименование и удаление темы.
+	a.Category(admin, CategoryReq{List: state.ListJournal, Op: "rename", Name: "Обещания", NewName: "Слово"})
+	if a.store.Snapshot().Journal[1].Topic != "Слово" {
+		t.Fatal("тема записи не переименовалась")
+	}
+	a.Category(admin, CategoryReq{List: state.ListJournal, Op: "delete", Name: "Слово"})
+	if a.store.Snapshot().Journal[1].Topic != "" {
+		t.Fatal("после удаления темы запись должна остаться без темы")
+	}
+	if err := a.DeleteEntry(admin, e.ID); err != nil || len(a.store.Snapshot().Journal) != 1 {
+		t.Fatalf("удаление: %v", err)
 	}
 }

@@ -79,7 +79,7 @@ func (a *App) handleCallback(ctx context.Context, q *tg.CallbackQuery) {
 		a.bot.AnswerCallback(ctx, q.ID, "")
 		return
 	}
-	m, err := a.Decide(ctx, q.From.ID, target, parts[1] == "ok")
+	m, err := a.Decide(ctx, q.From.ID, target, parts[1] == "ok" || parts[1] == "kid", parts[1] == "kid")
 	switch {
 	case errors.Is(err, state.ErrForbidden):
 		a.bot.AnswerCallback(ctx, q.ID, "Решать может только администратор")

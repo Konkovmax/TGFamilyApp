@@ -217,6 +217,46 @@
   .face .big-ru { font-size: 26px; font-weight: 600; color: var(--btn); word-break: break-word; }
   .word .w1 { cursor: pointer; }
 
+  /* Меню «Ещё» */
+  .mrow { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 11px 14px; cursor: pointer; position: relative; }
+  .mrow + .mrow::before { content: ""; position: absolute; top: 0; left: 52px; right: 0; height: 1px; background: var(--sep); }
+  .mrow .e { font-size: 24px; width: 28px; text-align: center; }
+  .mrow .t { flex: 1; min-width: 0; }
+  .mrow .t b { font-weight: 600; }
+  .mrow .cnt { color: var(--hint); font-size: 14px; }
+  .mrow.cur .t b { color: var(--btn); }
+
+  /* Желания */
+  .prio { flex: none; border: 0; background: none; font-size: 20px; width: 40px; height: 40px; cursor: pointer; padding: 0; }
+  .prio.static { cursor: default; }
+
+  /* Журнал */
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 4px 12px 4px; }
+  .tile { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+  .tile .v { font-size: 24px; font-weight: 700; line-height: 1.1; }
+  .tile .k { font-size: 12px; color: var(--hint); }
+  .tile .p { font-size: 11.5px; color: var(--hint); margin-top: 2px; }
+  .chart { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end; height: 112px; padding: 10px 14px 4px; }
+  .col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+  .col .n { font-size: 11px; color: var(--hint); min-height: 13px; }
+  .col .b { width: 100%; max-width: 26px; border-radius: 5px 5px 2px 2px; background: var(--btn); min-height: 2px; opacity: 0.85; }
+  .col.now .b { opacity: 1; }
+  .clbl { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; padding: 0 14px 10px; font-size: 10.5px; color: var(--hint); text-align: center; }
+  .seg.wrap { flex-wrap: wrap; }
+  .seg.wrap button { flex: 0 1 auto; padding: 6px 10px; }
+  .brk { display: grid; grid-template-columns: 1fr 44px 44px 44px; gap: 4px; padding: 6px 14px; font-size: 14px; align-items: center; position: relative; }
+  .brk + .brk::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep); }
+  .brk span:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  .brk.h { color: var(--hint); font-size: 12px; }
+  .jrow { display: flex; align-items: flex-start; gap: 10px; padding: 9px 4px 9px 14px; position: relative; }
+  .jrow + .jrow::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep); }
+  .jrow .tm { flex: none; width: 44px; color: var(--hint); font-variant-numeric: tabular-nums; padding-top: 1px; }
+  .jrow .t { flex: 1; min-width: 0; word-break: break-word; }
+  .jrow .del { height: 28px; }
+  .tbadge { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 8px; margin-right: 4px; }
+  .when { border: 0; background: var(--bg); border-radius: 8px; padding: 5px 6px; font-size: 14px; }
+  .addrow2 select { border: 0; background: var(--bg); border-radius: 8px; padding: 6px 4px; font-size: 14px; max-width: 150px; }
+
   #toast { position: fixed; left: 50%; bottom: calc(86px + var(--bottom-inset)); transform: translate(-50%, 20px); background: rgba(30, 30, 30, 0.92); color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 14px; max-width: calc(100% - 32px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 60; text-align: center; }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
@@ -298,6 +338,12 @@
 
   <!-- Дети -->
   <section id="tab-kids" class="tab" hidden>
+    <div class="card"><div class="seg" id="kidsSub">
+      <button type="button" data-kidsub="tasks">⭐ Дела и баллы</button>
+      <button type="button" data-kidsub="wish">🎁 Желания</button>
+    </div></div>
+    <div id="kids-tasks">
+    <div style="height:10px"></div>
     <div class="card" id="kids-board"></div>
     <div class="sec"><h2>Добавить дело</h2></div>
     <div class="card">
@@ -311,6 +357,20 @@
       </div>
     </div>
     <div class="area" id="area-kids"></div>
+    </div>
+    <div id="kids-wish" hidden>
+      <div id="wishWho"></div>
+      <div class="card" id="wishAddCard">
+        <form class="add" data-list="wish" autocomplete="off">
+          <input type="text" placeholder="что хочется" enterkeyhint="send" maxlength="1000">
+          <select aria-label="Насколько хочется" data-prio>
+            <option value="1">🔥 очень</option><option value="2" selected>😊 хочу</option><option value="3">💭 когда-нибудь</option>
+          </select>
+          <button class="addbtn" type="submit" aria-label="Добавить">+</button>
+        </form>
+      </div>
+      <div class="area" id="area-wish"></div>
+    </div>
   </section>
 
   <!-- События -->
@@ -327,6 +387,25 @@
     <button class="bigbtn" id="addEvent" type="button">＋ Добавить событие</button>
   </section>
 
+  <!-- Журнал (только взрослым) -->
+  <section id="tab-journal" class="tab" hidden>
+    <div class="card" id="jStats"></div>
+    <div class="sec"><h2>Новая запись</h2><button class="linkbtn" type="button" id="jTopics">Темы</button></div>
+    <div class="card">
+      <form class="add" id="jAdd" autocomplete="off">
+        <input type="text" id="jText" placeholder="что произошло" enterkeyhint="send" maxlength="500">
+        <button class="addbtn" type="submit" aria-label="Записать">+</button>
+      </form>
+      <div class="addrow2">
+        <select id="jTopic" aria-label="Тема" hidden></select>
+        <button type="button" class="linkbtn" id="jWhenBtn">🕒 сейчас</button>
+        <input type="datetime-local" class="when" id="jWhen" hidden>
+      </div>
+    </div>
+    <p class="hint">Видят только взрослые. Тема не обязательна — темы можно завести в «Темы».</p>
+    <div class="area" id="area-journal"></div>
+  </section>
+
   <!-- Слова -->
   <section id="tab-words" class="tab" hidden>
     <div class="area" id="area-words"></div>
@@ -334,10 +413,9 @@
 
   <nav class="nav" id="nav">
     <button type="button" data-tab="shop" class="on"><span class="e">🛒</span>Покупки</button>
-    <button type="button" data-tab="todo"><span class="e">✅</span>Дела</button>
-    <button type="button" data-tab="kids"><span class="e">⭐</span>Дети</button>
     <button type="button" data-tab="events"><span class="e">📅</span>События</button>
-    <button type="button" data-tab="words"><span class="e">🔤</span>Слова</button>
+    <button type="button" data-tab="kids"><span class="e">⭐</span>Дети</button>
+    <button type="button" data-tab="more" id="navMore"><span class="e">☰</span><span class="l">Ещё</span></button>
   </nav>
 </div>
 
@@ -370,8 +448,10 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const LISTS = { shop: 'Покупки', todo: 'Дела' };
-  const TITLES = { shop: 'Покупки', todo: 'Дела', kids: 'Дети', events: 'События', words: 'Слова' };
+  const LISTS = { shop: 'Покупки', todo: 'Дела', journal: 'Журнал' };
+  const TITLES = { shop: 'Покупки', todo: 'Дела', kids: 'Дети', events: 'События', words: 'Слова', journal: 'Журнал' };
+  const MORE = { todo: '✅', journal: '📓', words: '🔤' }; // разделы из меню «Ещё»
+  const PRIO = { 1: ['🔥', 'Очень хочет', '#e5446d'], 2: ['😊', 'Хочет', '#e07b00'], 3: ['💭', 'Когда-нибудь', '#8e8e93'] };
 
   let toastTimer;
   function toast(msg) {
@@ -514,8 +594,13 @@
   function render() {
     if (!V) return;
     needRender = false;
+    if (tab === 'journal' && V.me.kid) tab = 'shop';
+    if (!TITLES[tab]) tab = 'shop';
     $('#title').textContent = TITLES[tab];
-    $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab || (b.dataset.tab === 'more' && !!MORE[tab])));
+    // Кнопка «Ещё» показывает, какой из её разделов сейчас открыт.
+    $('#navMore .e').textContent = MORE[tab] || '☰';
+    $('#navMore .l').textContent = MORE[tab] ? TITLES[tab] : 'Ещё';
     $$('.tab').forEach((s) => { s.hidden = s.id !== 'tab-' + tab; });
     if (lastTab !== tab) {
       const sec = $('#tab-' + tab);
@@ -529,6 +614,7 @@
     if (tab === 'shop' || tab === 'todo') renderList(tab);
     else if (tab === 'kids') renderKids();
     else if (tab === 'events') renderEvents();
+    else if (tab === 'journal') renderJournal();
     else renderWords();
     rememberSeen();
   }
@@ -539,9 +625,9 @@
   }
 
   function fillCategorySelects() {
-    $$('form.add').forEach((f) => {
+    $$('form.add[data-list]').forEach((f) => {
       const sel = $('select', f);
-      if (!sel) return;
+      if (!sel || sel.hasAttribute('data-prio')) return;
       const cats = V.categories[f.dataset.list] || [];
       const key = cats.join('|');
       if (sel.dataset.key === key) return;
@@ -609,6 +695,7 @@
     V.items.forEach((i) => seen.add('i' + i.id));
     V.events.forEach((e) => seen.add('e' + e.id));
     V.completions.forEach((c) => seen.add('c' + c.id));
+    (V.journal || []).forEach((e) => seen.add('j' + e.id));
     seenReady = true;
   }
 
@@ -646,11 +733,20 @@
     return new Date(0);
   }
 
+  let kidSub = storeGet('kidSub', 'tasks');
   function renderKids() {
+    $$('#kidsSub button').forEach((b) => b.classList.toggle('on', b.dataset.kidsub === kidSub));
+    $('#kids-tasks').hidden = kidSub !== 'tasks';
+    $('#kids-wish').hidden = kidSub !== 'wish';
+    if (kidSub === 'wish') { renderWish(); return; }
     const from = periodStart(statsPeriod);
     const pts = {};
     V.completions.forEach((c) => { if (new Date(c.at) >= from) pts[c.user_id] = (pts[c.user_id] || 0) + c.points; });
-    const rows = V.members.filter((m) => m.status === 'approved').map((m) => ({ id: m.id, name: m.name, p: pts[m.id] || 0 }));
+    // В таблице — дети и все, у кого есть баллы. Пока роли не отмечены — все участники.
+    const kids = V.members.filter((m) => m.status === 'approved' && m.kid);
+    const base = kids.length ? kids : V.members.filter((m) => m.status === 'approved');
+    const rows = base.map((m) => ({ id: m.id, name: m.name, p: pts[m.id] || 0 }));
+    V.members.forEach((m) => { if (pts[m.id] && !rows.find((r) => r.id === m.id)) rows.push({ id: m.id, name: m.name, p: pts[m.id] }); });
     Object.keys(pts).forEach((id) => { if (!rows.find((r) => r.id === +id)) rows.push({ id: +id, name: (V.completions.find((c) => c.user_id === +id) || {}).user_name || 'ID ' + id, p: pts[id] }); });
     rows.sort((a, b) => b.p - a.p);
     const max = Math.max(1, ...rows.map((r) => r.p));
@@ -686,6 +782,151 @@
       }).join('') + '</div>';
     }
     $('#area-kids').innerHTML = html;
+  }
+
+  // ---------- Желания ----------
+  let wishKid = +storeGet('wishKid', '0');
+  const kidsList = () => V.members.filter((m) => m.status === 'approved' && m.kid);
+  function shortDate(iso) {
+    const d = new Date(iso);
+    return d.getDate() + ' ' + MON[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '');
+  }
+  function wishRow(it) {
+    const pr = PRIO[it.priority] || PRIO[2];
+    let meta = 'добавлено ' + shortDate(it.created_at);
+    if (it.added_by && it.added_by !== it.owner && it.added_name) meta += ' · ' + esc(it.added_name);
+    let html = '<div class="item' + (it.done ? ' done' : '') + (isNew('i' + it.id) ? ' appear' : '') + '" data-id="' + it.id + '">';
+    if (!V.me.kid) html += '<button class="check" type="button" data-act="toggle" data-id="' + it.id + '" aria-label="Подарено">' + (it.done ? '✓' : '') + '</button>';
+    html += '<div class="body" data-act="reveal" data-kind="i" data-id="' + it.id + '">' + textBlock('i', it.id, it.text, it.text_ru, it.pending, meta) + '</div>';
+    if (it.done) html += '<button class="del" type="button" data-act="delete" data-id="' + it.id + '" aria-label="Удалить">×</button>';
+    else html += '<button class="prio" type="button" data-act="prio" data-id="' + it.id + '" title="' + pr[1] + ' — нажми, чтобы поменять">' + pr[0] + '</button>';
+    return html + '</div>';
+  }
+  function renderWish() {
+    const kids = kidsList();
+    if (!kids.length) {
+      $('#wishWho').innerHTML = '';
+      $('#wishAddCard').hidden = true;
+      $('#area-wish').innerHTML = '<div class="empty">Списки желаний — у каждого ребёнка свой. Появятся, когда у детей будет доступ: при одобрении выбери «Ребёнок»' +
+        (V.me.admin ? ', а уже одобренных отметь в ⚙ → Семья.' : '.') + '</div>';
+      return;
+    }
+    if (!kids.find((k) => k.id === wishKid)) wishKid = V.me.kid ? V.me.id : kids[0].id;
+    $('#wishAddCard').hidden = false;
+    $('#wishWho').innerHTML = kids.length > 1
+      ? '<div class="card" style="margin-top:10px"><div class="seg">' + kids.map((k) => '<button type="button" data-wishkid="' + k.id + '" class="' + (k.id === wishKid ? 'on' : '') + '"><span class="catdot" style="background:' + memberColor(k.id) + '"></span>' + esc(k.name) + '</button>').join('') + '</div></div>'
+      : '<div class="sec"><h2>Желания · ' + esc(kids[0].name) + '</h2></div>';
+    $('#wishAddCard').style.marginTop = kids.length > 1 ? '10px' : '';
+    const mine = V.items.filter((i) => i.list === 'wish' && i.owner === wishKid);
+    const open = mine.filter((i) => !i.done);
+    const gifted = mine.filter((i) => i.done).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)));
+    let html = '';
+    if (!mine.length) html = '<div class="empty">Пока пусто. Напиши, что хочется, и выбери, насколько: 🔥 очень, 😊 хочу, 💭 когда-нибудь.</div>';
+    [1, 2, 3].forEach((p) => {
+      const rows = open.filter((i) => (i.priority || 2) === p).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      if (!rows.length) return;
+      const pr = PRIO[p];
+      html += '<div class="sec"><h2 class="cath" style="color:' + pr[2] + '"><span class="cico" style="background:' + rgba(pr[2], 0.16) + '">' + pr[0] + '</span>' + pr[1] + ' · ' + rows.length + '</h2></div>' +
+        '<div class="card" style="box-shadow: inset 4px 0 0 ' + pr[2] + '">' + rows.map(wishRow).join('') + '</div>';
+    });
+    if (gifted.length && !V.me.kid) {
+      html += '<div class="sec"><h2>🎁 Подарено · ' + gifted.length + '</h2><button class="linkbtn" type="button" data-act="clear" data-list="wish">Убрать</button></div>' +
+        '<div class="card">' + gifted.map(wishRow).join('') + '</div>';
+    }
+    if (!V.me.kid && mine.length) html += '<p class="hint">✓ — подарено: дети этого не видят. Нажми на значок справа, чтобы поменять «насколько хочется».</p>';
+    $('#area-wish').innerHTML = html;
+  }
+
+  // ---------- Журнал ----------
+  let jFilter = storeGet('jFilter', 'all'); // all | none | t:<тема>
+  function jMatch(e) {
+    if (jFilter === 'all') return true;
+    if (jFilter === 'none') return !e.topic;
+    return e.topic === jFilter.slice(2);
+  }
+  function jCounts(list) {
+    const now = new Date();
+    const w0 = monday(now), w1 = addDays(w0, -7);
+    const m0 = new Date(now.getFullYear(), now.getMonth(), 1), m1 = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const c = { week: 0, prevWeek: 0, month: 0, prevMonth: 0, total: list.length };
+    list.forEach((e) => {
+      const d = new Date(e.at);
+      if (d >= w0) c.week++; else if (d >= w1) c.prevWeek++;
+      if (d >= m0) c.month++; else if (d >= m1) c.prevMonth++;
+    });
+    return c;
+  }
+  function renderJournal() {
+    const all = (V.journal || []).slice().sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const topics = V.categories.journal || [];
+    if (jFilter.indexOf('t:') === 0 && topics.indexOf(jFilter.slice(2)) < 0) jFilter = 'all';
+    if (!topics.length) jFilter = 'all';
+    const list = all.filter(jMatch);
+    const c = jCounts(list);
+
+    let st = '';
+    if (topics.length) {
+      st += '<div class="seg wrap">' + [['all', 'Все'], ['none', 'Без темы']].concat(topics.map((t) => ['t:' + t, t]))
+        .map((f) => '<button type="button" data-jf="' + esc(f[0]) + '" class="' + (jFilter === f[0] ? 'on' : '') + '">' +
+          (f[0].indexOf('t:') === 0 ? '<span class="catdot" style="background:' + catStyle('journal', f[1]).color + '"></span>' : '') + esc(f[1]) + '</button>').join('') + '</div>';
+    } else st += '<div style="height:8px"></div>';
+    st += '<div class="tiles">' +
+      '<div class="tile"><div class="v">' + c.week + '</div><div class="k">за неделю</div><div class="p">прошлая: ' + c.prevWeek + '</div></div>' +
+      '<div class="tile"><div class="v">' + c.month + '</div><div class="k">за месяц</div><div class="p">прошлый: ' + c.prevMonth + '</div></div>' +
+      '<div class="tile"><div class="v">' + c.total + '</div><div class="k">всего</div><div class="p">&nbsp;</div></div></div>';
+    // По неделям: последние 8, текущая справа.
+    const w0 = monday(new Date());
+    const weeks = [];
+    for (let i = 7; i >= 0; i--) weeks.push(addDays(w0, -7 * i));
+    const cnt = weeks.map((ws) => { const we = addDays(ws, 7); return list.filter((e) => { const d = new Date(e.at); return d >= ws && d < we; }).length; });
+    const max = Math.max(1, ...cnt);
+    const color = jFilter.indexOf('t:') === 0 ? catStyle('journal', jFilter.slice(2)).color : 'var(--btn)';
+    st += '<div class="chart">' + cnt.map((n, i) => '<div class="col' + (i === 7 ? ' now' : '') + '"><span class="n">' + (n || '') + '</span><div class="b" style="height:' + Math.max(2, Math.round(n / max * 80)) + 'px;background:' + color + '"></div></div>').join('') + '</div>' +
+      '<div class="clbl">' + weeks.map((ws, i) => '<span>' + (i === 7 ? 'эта' : ws.getDate() + '.' + pad(ws.getMonth() + 1)) + '</span>').join('') + '</div>';
+    // Разбивка по темам — когда темы есть и выбрано «Все».
+    if (topics.length && jFilter === 'all' && all.length) {
+      const row = (name, entries, dot) => { const k = jCounts(entries); return '<div class="brk"><span>' + dot + esc(name) + '</span><span>' + k.week + '</span><span>' + k.month + '</span><span>' + k.total + '</span></div>'; };
+      st += '<div class="brk h"><span>тема</span><span>нед.</span><span>мес.</span><span>всего</span></div>' +
+        topics.map((t) => row(t, all.filter((e) => e.topic === t), '<span class="catdot" style="background:' + catStyle('journal', t).color + '"></span>')).join('') +
+        row('Без темы', all.filter((e) => !e.topic), '<span class="catdot" style="background:#8e8e93"></span>');
+    }
+    $('#jStats').innerHTML = st;
+
+    // Выбор темы для новой записи (по умолчанию — без темы).
+    const sel = $('#jTopic');
+    const key = topics.join('|');
+    if (sel.dataset.key !== key) {
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">без темы</option>' + topics.map((t) => '<option>' + esc(t) + '</option>').join('');
+      sel.value = topics.indexOf(cur) >= 0 ? cur : '';
+      sel.dataset.key = key;
+    }
+    sel.hidden = !topics.length;
+    $('#jText').placeholder = sel.value ? 'что произошло (можно пусто)' : 'что произошло';
+
+    let html = '';
+    if (!all.length) html = '<div class="empty">Записей пока нет. Пиши коротко, что произошло — дата и время ставятся сами, их можно поменять.</div>';
+    else if (!list.length) html = '<div class="empty">В этом разделе записей нет.</div>';
+    let lastDay = '';
+    let open = false;
+    list.slice(0, 300).forEach((e) => {
+      const d = new Date(e.at);
+      const dk = ymd(d);
+      if (dk !== lastDay) {
+        if (open) html += '</div>';
+        html += '<div class="dayhdr">' + esc(dayLabel(d)) + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '') + '</div><div class="card">';
+        lastDay = dk; open = true;
+      }
+      const ts = e.topic ? catStyle('journal', e.topic) : null;
+      const canDel = e.by === V.me.id || V.me.admin;
+      html += '<div class="jrow' + (isNew('j' + e.id) ? ' appear' : '') + '"><span class="tm">' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '</span><div class="t">' +
+        (e.text ? esc(e.text) : '<span class="small">без текста</span>') +
+        '<div class="meta">' + (ts ? '<span class="tbadge" style="background:' + rgba(ts.color, 0.16) + ';color:' + ts.color + '">' + esc(e.topic) + '</span>' : '') + esc(e.by_name || '') + '</div></div>' +
+        (canDel ? '<button class="del" type="button" data-act="delEntry" data-id="' + e.id + '" aria-label="Удалить">×</button>' : '') + '</div>';
+    });
+    if (open) html += '</div>';
+    if (list.length > 300) html += '<p class="hint">Показаны последние 300 записей.</p>';
+    $('#area-journal').innerHTML = html;
   }
 
   // ---------- События ----------
@@ -826,7 +1067,7 @@
   const item = (id) => V.items.find((i) => i.id === id);
 
   // Добавление (все три списка)
-  $$('form.add').forEach((f) => f.addEventListener('submit', (e) => {
+  $$('form.add[data-list]').forEach((f) => f.addEventListener('submit', (e) => {
     e.preventDefault();
     const input = $('input[type=text]', f);
     const texts = input.value.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
@@ -834,7 +1075,8 @@
     const list = f.dataset.list;
     const body = { list: list, texts: texts };
     const sel = $('select', f);
-    if (sel) body.category = sel.value;
+    if (list === 'wish') { body.owner = wishKid; body.priority = +sel.value; }
+    else if (sel) body.category = sel.value;
     if (list === 'kids') { body.points = +$('#kidsPoints').value; body.always = $('#kidsAlways').checked; }
     input.value = '';
     haptic('impact', 'light');
@@ -871,7 +1113,9 @@
     let html = '<div class="card">' +
       '<div class="field"><label class="l">По-русски — если поменять, переведу заново</label><input type="text" id="fRu" value="' + esc(it.text_ru || '') + '"></div>' +
       '<div class="field"><label class="l">По-английски — можно исправить перевод вручную</label><input type="text" id="fEn" value="' + esc(it.text) + '" autocapitalize="off"></div>';
-    if (it.list !== 'kids') {
+    if (it.list === 'wish') {
+      html += '<div class="field"><label class="l">Насколько хочется</label><select id="fPrio">' + [1, 2, 3].map((p) => '<option value="' + p + '"' + (p === (it.priority || 2) ? ' selected' : '') + '>' + PRIO[p][0] + ' ' + PRIO[p][1] + '</option>').join('') + '</select></div>';
+    } else if (it.list !== 'kids') {
       html += '<div class="field"><label class="l">Категория</label><select id="fCat"><option value="">Без категории</option>' + cats.map((c) => '<option' + (c === it.category ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>';
     } else {
       html += '<div class="field"><label class="l">Баллы</label><select id="fPts">' + [1, 2, 3, 5, 10].map((p) => '<option' + (p === (it.points || 1) ? ' selected' : '') + '>' + p + '</option>').join('') + '</select></div>' +
@@ -888,6 +1132,7 @@
       else if (ruChanged && ru) patch.text = ru; // поменяли русский — переведём заново
       if ($('#fCat') && $('#fCat').value !== it.category) patch.category = $('#fCat').value;
       if ($('#fPts')) patch.points = +$('#fPts').value;
+      if ($('#fPrio')) patch.priority = +$('#fPrio').value;
       if ($('#fAlways')) patch.always = $('#fAlways').checked;
       closeSheet();
       change(null, () => api('PATCH', '/api/items/' + it.id, patch));
@@ -901,7 +1146,23 @@
     const t = e.target;
 
     const navb = t.closest('#nav button');
-    if (navb) { tab = navb.dataset.tab; storeSet('tab', tab); flipped = false; wordShown.clear(); haptic('select'); window.scrollTo(0, 0); render(); return; }
+    if (navb) {
+      if (navb.dataset.tab === 'more') { haptic('select'); moreMenu(); return; }
+      goTab(navb.dataset.tab);
+      return;
+    }
+    const gt = t.closest('[data-goto]');
+    if (gt) {
+      closeSheet();
+      if (gt.dataset.goto === 'settings') openSettings(); else goTab(gt.dataset.goto);
+      return;
+    }
+    const ks = t.closest('[data-kidsub]');
+    if (ks) { kidSub = ks.dataset.kidsub; storeSet('kidSub', kidSub); haptic('select'); render(); return; }
+    const wk = t.closest('[data-wishkid]');
+    if (wk) { wishKid = +wk.dataset.wishkid; storeSet('wishKid', String(wishKid)); haptic('select'); render(); return; }
+    const jf = t.closest('[data-jf]');
+    if (jf) { jFilter = jf.dataset.jf; storeSet('jFilter', jFilter); haptic('select'); render(); return; }
 
     const say = t.closest('[data-say]');
     if (say) { speak(say.dataset.say); return; }
@@ -955,7 +1216,7 @@
         }
         case 'clear': {
           const list = act.dataset.list;
-          confirmBox('Убрать выполненное из списка?', (ok) => ok && change(() => { V.items = V.items.filter((i) => !(i.list === list && i.done)); }, () => api('POST', '/api/lists/' + list + '/clear-done')));
+          confirmBox(list === 'wish' ? 'Убрать подаренное из списка?' : 'Убрать выполненное из списка?', (ok) => ok && change(() => { V.items = V.items.filter((i) => !(i.list === list && i.done)); }, () => api('POST', '/api/lists/' + list + '/clear-done')));
           return;
         }
         case 'undo':
@@ -963,6 +1224,17 @@
           return;
         case 'editEvent':
           eventSheet(V.events.find((x) => x.id === id));
+          return;
+        case 'prio': {
+          const it = item(id);
+          if (!it) return;
+          const p = ((it.priority || 2) % 3) + 1; // 🔥 → 😊 → 💭 → 🔥
+          haptic('select');
+          change(() => { it.priority = p; }, () => api('PATCH', '/api/items/' + id, { priority: p }));
+          return;
+        }
+        case 'delEntry':
+          confirmBox('Удалить запись из журнала?', (ok) => ok && change(() => { V.journal = V.journal.filter((x) => x.id !== id); }, () => api('DELETE', '/api/journal/' + id)));
           return;
         case 'delCard':
           change(() => { V.cards = V.cards.filter((c) => c.id !== id); }, () => api('DELETE', '/api/cards/' + id));
@@ -1008,6 +1280,41 @@
       return;
     }
   });
+
+  function goTab(t) {
+    tab = t; storeSet('tab', tab); flipped = false; wordShown.clear(); haptic('select'); window.scrollTo(0, 0); render();
+  }
+
+  // Меню «Ещё»: Дела, Журнал (взрослым), Слова, Настройки.
+  function moreMenu() {
+    const todo = V.items.filter((i) => i.list === 'todo' && !i.done).length;
+    const due = V.cards.filter((c) => new Date(c.due) <= Date.now()).length;
+    const jw = jCounts(V.journal || []).week;
+    const row = (id, icon, name, desc, cnt) => '<button type="button" class="mrow' + (tab === id ? ' cur' : '') + '" data-goto="' + id + '"><span class="e">' + icon + '</span><span class="t"><b>' + name + '</b><br><span class="small">' + desc + '</span></span>' + (cnt ? '<span class="cnt">' + cnt + '</span>' : '') + '</button>';
+    let html = '<div class="card">' + row('todo', '✅', 'Дела', 'общий список дел с категориями', todo);
+    if (!V.me.kid) html += row('journal', '📓', 'Журнал', 'записи с датой и статистика · только взрослые', jw ? jw + ' за нед.' : '');
+    html += row('words', '🔤', 'Слова', 'повторение английских слов', due ? due + ' повторить' : '') + '</div>' +
+      '<div class="card" style="margin-top:10px">' + row('settings', '⚙️', 'Настройки', 'семья, категории, быстрый доступ', '') + '</div>';
+    openSheet('Ещё', html);
+  }
+
+  // ---------- Журнал: новая запись ----------
+  function nowLocal() { const d = new Date(); return ymd(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  $('#jWhenBtn').onclick = () => { $('#jWhenBtn').hidden = true; const w = $('#jWhen'); w.hidden = false; w.value = nowLocal(); w.focus(); };
+  $('#jTopic').onchange = () => { $('#jText').placeholder = $('#jTopic').value ? 'что произошло (можно пусто)' : 'что произошло'; };
+  $('#jAdd').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('#jText').value.trim(), topic = $('#jTopic').value;
+    if (!text && !topic) { toast('Напиши, что произошло'); return; }
+    const w = $('#jWhen');
+    const body = { text: text, topic: topic, at: !w.hidden && w.value ? w.value : '' };
+    $('#jText').value = '';
+    w.hidden = true; w.value = ''; $('#jWhenBtn').hidden = false;
+    haptic('impact', 'light');
+    setSync('сохраняю…');
+    change(null, () => api('POST', '/api/journal', body));
+  });
+  $('#jTopics').onclick = () => { settingsCatList = 'journal'; openSettings(); const c = $('#sCatList'); if (c) c.scrollIntoView({ block: 'start' }); };
 
   // «+2», который всплывает над кнопкой.
   function floatText(text, el) {
@@ -1241,25 +1548,33 @@
     html += '<div class="sec"><h2>Семья</h2></div><div class="card">' + V.members.map((x) => {
       let badges = '';
       if (x.admin) badges += ' <span class="badge">админ</span>';
+      if (x.kid) badges += ' <span class="badge">ребёнок</span>';
       if (x.status === 'pending') badges += ' <span class="badge w">ждёт доступа</span>';
       if (x.status === 'denied') badges += ' <span class="badge w">нет доступа</span>';
       let btns = '';
       if (m.admin && x.id !== m.id && !x.fixed) {
-        if (x.status === 'pending') btns = '<button class="linkbtn" data-mem="' + x.id + '" data-set="approve">Разрешить</button> <button class="linkbtn danger" data-mem="' + x.id + '" data-set="deny">Отклонить</button>';
-        else if (x.status === 'approved') btns = '<button class="linkbtn" data-mem="' + x.id + '" data-set="' + (x.admin ? 'unadmin' : 'admin') + '">' + (x.admin ? 'Снять админа' : 'Сделать админом') + '</button> <button class="linkbtn danger" data-mem="' + x.id + '" data-set="deny">Убрать</button>';
+        if (x.status === 'pending') btns = '<button class="linkbtn" data-mem="' + x.id + '" data-set="approve">Взрослый</button> <button class="linkbtn" data-mem="' + x.id + '" data-set="approveKid">Ребёнок</button> <button class="linkbtn danger" data-mem="' + x.id + '" data-set="deny">Отклонить</button>';
+        else if (x.status === 'approved') {
+          btns = '<button class="linkbtn" data-mem="' + x.id + '" data-set="' + (x.kid ? 'adult' : 'kid') + '">' + (x.kid ? 'Это взрослый' : 'Это ребёнок') + '</button> ';
+          if (!x.kid) btns += '<button class="linkbtn" data-mem="' + x.id + '" data-set="' + (x.admin ? 'unadmin' : 'admin') + '">' + (x.admin ? 'Снять админа' : 'Сделать админом') + '</button> ';
+          btns += '<button class="linkbtn danger" data-mem="' + x.id + '" data-set="deny">Убрать</button>';
+        }
         else btns = '<button class="linkbtn" data-mem="' + x.id + '" data-set="approve">Вернуть доступ</button>';
       }
       return '<div class="mem"><div class="n">' + esc(x.name) + (x.username ? ' <span class="small">@' + esc(x.username) + '</span>' : '') + badges + '</div>' + btns + '</div>';
     }).join('') + '</div>';
-    html += '<p class="hint">Новые люди открывают бота и жмут «Запросить доступ» — администраторам придёт сообщение с кнопками.</p>';
+    html += '<p class="hint">Новые люди открывают бота и жмут «Запросить доступ» — администраторам придёт сообщение с кнопками. «Ребёнок» — свои желания, нет журнала, не видит, что подарено.</p>';
 
+    const catLists = Object.keys(LISTS).filter((l) => l !== 'journal' || !m.kid);
+    if (catLists.indexOf(settingsCatList) < 0) settingsCatList = 'shop';
     const cats = V.categories[settingsCatList] || [];
-    html += '<div class="sec"><h2>Категории</h2></div><div class="card"><div class="seg" id="sCatList">' +
-      Object.keys(LISTS).map((l) => '<button type="button" data-catlist="' + l + '" class="' + (settingsCatList === l ? 'on' : '') + '">' + LISTS[l] + '</button>').join('') + '</div>' +
+    html += '<div class="sec"><h2>' + (settingsCatList === 'journal' ? 'Темы журнала' : 'Категории') + '</h2></div><div class="card"><div class="seg" id="sCatList">' +
+      catLists.map((l) => '<button type="button" data-catlist="' + l + '" class="' + (settingsCatList === l ? 'on' : '') + '">' + LISTS[l] + '</button>').join('') + '</div>' +
       cats.map((c, i) => '<div class="mem"><div class="n"><span class="catdot" style="background:' + catStyle(settingsCatList, c).color + '"></span>' + esc(catStyle(settingsCatList, c).icon) + ' ' + esc(c) + '</div>' +
         (i > 0 ? '<button class="linkbtn" data-cat-op="up" data-name="' + esc(c) + '">↑</button> ' : '') +
         '<button class="linkbtn" data-cat-op="rename" data-name="' + esc(c) + '">Переименовать</button> <button class="linkbtn danger" data-cat-op="delete" data-name="' + esc(c) + '">×</button></div>').join('') +
-      '<form class="add" id="sCatAdd"><input type="text" placeholder="Новая категория" maxlength="30"><button class="addbtn" type="submit">+</button></form></div>';
+      '<form class="add" id="sCatAdd"><input type="text" placeholder="' + (settingsCatList === 'journal' ? 'Новая тема' : 'Новая категория') + '" maxlength="30"><button class="addbtn" type="submit">+</button></form></div>' +
+      (settingsCatList === 'journal' ? '<p class="hint">Темы не обязательны: без них журнал просто считает все записи.</p>' : '');
 
     html += '<div class="sec"><h2>Перевод</h2></div><div class="card"><div class="field small">' +
       (V.translator ? 'Переводит <b>' + esc(V.translator) + '</b>. Если сервис недоступен или кончился лимит — позиции переведутся позже сами. Неудачный перевод можно исправить: удерживай слово → Изменить.' : 'Перевод выключен на сервере.') + '</div>' +
@@ -1296,7 +1611,8 @@
       const mb = x.target.closest('[data-mem]');
       if (mb) {
         const id = +mb.dataset.mem, s = mb.dataset.set;
-        const body = s === 'approve' ? { status: 'approved' } : s === 'deny' ? { status: 'denied' } : { admin: s === 'admin' };
+        const body = s === 'approve' ? { status: 'approved' } : s === 'approveKid' ? { status: 'approved', kid: true } : s === 'deny' ? { status: 'denied' }
+          : s === 'kid' || s === 'adult' ? { kid: s === 'kid' } : { admin: s === 'admin' };
         const go = () => change(null, () => api('POST', '/api/members/' + id, body)).then(renderSettings);
         if (s === 'deny') confirmBox('Закрыть доступ этому человеку?', (ok) => ok && go()); else go();
         return;
@@ -1320,7 +1636,7 @@
           return;
         }
         const go = () => change(null, () => api('POST', '/api/categories', { list: settingsCatList, op: kind, name: name })).then(renderSettings);
-        if (kind === 'delete') confirmBox('Удалить категорию «' + name + '»? Позиции из неё станут «без категории».', (ok) => ok && go()); else go();
+        if (kind === 'delete') confirmBox(settingsCatList === 'journal' ? 'Удалить тему «' + name + '»? Записи останутся, но без темы.' : 'Удалить категорию «' + name + '»? Позиции из неё станут «без категории».', (ok) => ok && go()); else go();
         return;
       }
       if (x.target.closest('#sCheck')) { checkVersion(true); return; }

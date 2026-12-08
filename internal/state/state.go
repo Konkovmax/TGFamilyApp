@@ -19,13 +19,20 @@ import (
 
 // Списки.
 const (
-	ListShop = "shop" // покупки
-	ListTodo = "todo" // дела
-	ListKids = "kids" // дела детей (с баллами)
+	ListShop    = "shop"    // покупки
+	ListTodo    = "todo"    // дела
+	ListKids    = "kids"    // дела детей (с баллами)
+	ListWish    = "wish"    // желания детей (у каждой позиции владелец-ребёнок)
+	ListJournal = "journal" // только для тем журнала, позиций с таким списком нет
 )
 
-// ValidList сообщает, существует ли такой список.
-func ValidList(l string) bool { return l == ListShop || l == ListTodo || l == ListKids }
+// ValidList сообщает, существует ли такой список позиций.
+func ValidList(l string) bool {
+	return l == ListShop || l == ListTodo || l == ListKids || l == ListWish
+}
+
+// ValidCategoryList — у каких списков бывают категории (у журнала — темы).
+func ValidCategoryList(l string) bool { return l == ListShop || l == ListTodo || l == ListJournal }
 
 // Статусы участника.
 type Status string
@@ -51,8 +58,9 @@ type Member struct {
 	Username    string     `json:"username,omitempty"`
 	Status      Status     `json:"status"`
 	Admin       bool       `json:"admin"`
-	Notify      bool       `json:"notify"`      // хочет уведомления о новых покупках и делах
-	CanMessage  bool       `json:"can_message"` // бот может ему писать (нажал Start или разрешил в приложении)
+	Kid         bool       `json:"kid,omitempty"` // ребёнок: не видит журнал и отметку «подарено»
+	Notify      bool       `json:"notify"`        // хочет уведомления о новых покупках и делах
+	CanMessage  bool       `json:"can_message"`   // бот может ему писать (нажал Start или разрешил в приложении)
 	RequestedAt *time.Time `json:"requested_at,omitempty"`
 	JoinedAt    *time.Time `json:"joined_at,omitempty"`
 }
@@ -72,8 +80,20 @@ type Item struct {
 	AddedBy   int64      `json:"added_by"`
 	AddedName string     `json:"added_name"`
 	CreatedAt time.Time  `json:"created_at"`
-	Points    int        `json:"points,omitempty"` // только для детских дел
-	Always    bool       `json:"always,omitempty"` // детское дело, которое после выполнения остаётся в списке
+	Points    int        `json:"points,omitempty"`   // только для детских дел
+	Always    bool       `json:"always,omitempty"`   // детское дело, которое после выполнения остаётся в списке
+	Owner     int64      `json:"owner,omitempty"`    // желание: чьё (ID ребёнка)
+	Priority  int        `json:"priority,omitempty"` // желание: 1 — очень хочет, 2 — хочет, 3 — когда-нибудь
+}
+
+// Entry — запись в журнале: что случилось и когда. Тема необязательна.
+type Entry struct {
+	ID     int64     `json:"id"`
+	Topic  string    `json:"topic,omitempty"`
+	Text   string    `json:"text,omitempty"`
+	At     time.Time `json:"at"`
+	By     int64     `json:"by"`
+	ByName string    `json:"by_name"`
 }
 
 // Completion — кто и когда выполнил детское дело (для статистики баллов).
@@ -139,6 +159,7 @@ type State struct {
 	Completions []Completion         `json:"completions"`
 	Events      []Event              `json:"events"`
 	Cards       []Card               `json:"cards"`
+	Journal     []Entry              `json:"journal"`
 	Sent        map[string]time.Time `json:"sent"`      // уже отправленные напоминания
 	TrCache     map[string]string    `json:"tr_cache"`  // кеш переводов
 	BotChats    map[string]bool      `json:"bot_chats"` // кто нажал Start у бота (ключ — ID строкой)
@@ -147,9 +168,10 @@ type State struct {
 // DefaultCategories — категории, с которых начинаем.
 func DefaultCategories() map[string][]string {
 	return map[string][]string{
-		ListShop: {"Продукты", "Хозтовары", "Аптека", "Другое"},
-		ListTodo: {"Дом", "Машина", "Документы", "Другое"},
-		ListKids: {},
+		ListShop:    {"Продукты", "Хозтовары", "Аптека", "Другое"},
+		ListTodo:    {"Дом", "Машина", "Документы", "Другое"},
+		ListKids:    {},
+		ListJournal: {}, // тем по умолчанию нет
 	}
 }
 
@@ -167,7 +189,7 @@ func (s *State) normalize() {
 	if s.Categories == nil {
 		s.Categories = DefaultCategories()
 	}
-	for _, l := range []string{ListShop, ListTodo, ListKids} {
+	for _, l := range []string{ListShop, ListTodo, ListKids, ListJournal} {
 		if s.Categories[l] == nil {
 			s.Categories[l] = []string{}
 		}
@@ -198,6 +220,9 @@ func (s *State) normalize() {
 	}
 	if s.Cards == nil {
 		s.Cards = []Card{}
+	}
+	if s.Journal == nil {
+		s.Journal = []Entry{}
 	}
 }
 

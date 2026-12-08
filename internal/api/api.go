@@ -49,6 +49,8 @@ func (s *Server) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/cards", s.user(true, s.reveal))
 	mux.HandleFunc("POST /api/cards/{id}/answer", s.user(true, s.answerCard))
 	mux.HandleFunc("DELETE /api/cards/{id}", s.user(true, s.deleteCard))
+	mux.HandleFunc("POST /api/journal", s.user(true, s.addEntry))
+	mux.HandleFunc("DELETE /api/journal/{id}", s.user(true, s.deleteEntry))
 
 	// Только администраторам.
 	mux.HandleFunc("POST /api/members/{id}", s.user(true, s.setMember))
@@ -107,7 +109,7 @@ func (s *Server) user(approved bool, h handler) http.HandlerFunc {
 
 func (s *Server) me(w http.ResponseWriter, _ *http.Request, u ctxUser) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id": u.member.ID, "name": u.member.Name, "status": u.member.Status, "admin": u.member.Admin,
+		"id": u.member.ID, "name": u.member.Name, "status": u.member.Status, "admin": u.member.Admin, "kid": u.member.Kid,
 	})
 }
 
@@ -183,7 +185,7 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, u ctxUser) {
 	if !ok || !readJSON(w, r, &body) {
 		return
 	}
-	s.done(w, u, s.App.UpdateItem(r.Context(), id, body))
+	s.done(w, u, s.App.UpdateItem(r.Context(), u.member, id, body))
 }
 
 func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request, u ctxUser) {
@@ -199,6 +201,10 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, u ctxUser) {
 }
 
 func (s *Server) clearDone(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if u.member.Kid && r.PathValue("list") == state.ListWish {
+		writeError(w, http.StatusForbidden, "forbidden") // ребёнок не видит подаренное — и не удаляет его
+		return
+	}
 	s.done(w, u, s.App.ClearDone(r.PathValue("list")))
 }
 
@@ -211,7 +217,7 @@ func (s *Server) deleteCompletion(w http.ResponseWriter, r *http.Request, u ctxU
 func (s *Server) category(w http.ResponseWriter, r *http.Request, u ctxUser) {
 	var body app.CategoryReq
 	if readJSON(w, r, &body) {
-		s.done(w, u, s.App.Category(body))
+		s.done(w, u, s.App.Category(u.member, body))
 	}
 }
 
@@ -236,6 +242,21 @@ func (s *Server) saveEvent(w http.ResponseWriter, r *http.Request, u ctxUser) {
 func (s *Server) deleteEvent(w http.ResponseWriter, r *http.Request, u ctxUser) {
 	if id, ok := pathID(w, r); ok {
 		s.done(w, u, s.App.DeleteEvent(id))
+	}
+}
+
+// ---------- Журнал ----------
+
+func (s *Server) addEntry(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body app.EntryReq
+	if readJSON(w, r, &body) {
+		s.done(w, u, s.App.AddEntry(u.member, body))
+	}
+}
+
+func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	if id, ok := pathID(w, r); ok {
+		s.done(w, u, s.App.DeleteEntry(u.member, id))
 	}
 }
 
@@ -274,6 +295,7 @@ func (s *Server) setMember(w http.ResponseWriter, r *http.Request, u ctxUser) {
 	var body struct {
 		Status *state.Status `json:"status"`
 		Admin  *bool         `json:"admin"`
+		Kid    *bool         `json:"kid"`
 	}
 	if !ok || !readJSON(w, r, &body) {
 		return
@@ -282,12 +304,13 @@ func (s *Server) setMember(w http.ResponseWriter, r *http.Request, u ctxUser) {
 	if body.Status != nil && body.Admin == nil {
 		m := s.App.Member(id)
 		if m != nil && m.Status == state.StatusPending {
-			_, err := s.App.Decide(r.Context(), u.member.ID, id, *body.Status == state.StatusApproved)
+			kid := body.Kid != nil && *body.Kid
+			_, err := s.App.Decide(r.Context(), u.member.ID, id, *body.Status == state.StatusApproved, kid)
 			s.done(w, u, err)
 			return
 		}
 	}
-	s.done(w, u, s.App.SetMember(u.member.ID, id, body.Status, body.Admin))
+	s.done(w, u, s.App.SetMember(u.member.ID, id, body.Status, body.Admin, body.Kid))
 }
 
 func (s *Server) version(w http.ResponseWriter, r *http.Request, u ctxUser) {
