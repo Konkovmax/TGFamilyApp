@@ -255,6 +255,12 @@
   .jrow .del { height: 28px; }
   .tbadge { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 8px; margin-right: 4px; }
   .when { border: 0; background: var(--bg); border-radius: 8px; padding: 5px 6px; font-size: 14px; }
+  /* Баллы: любое число, кнопки − / + */
+  .pts { display: inline-flex; align-items: center; background: var(--bg); border-radius: 10px; }
+  .pts button { border: 0; background: none; width: 34px; height: 32px; font-size: 20px; line-height: 1; color: var(--btn); cursor: pointer; padding: 0; }
+  .pts input { width: 38px; border: 0; background: transparent; text-align: center; font-size: 16px; font-weight: 600; color: var(--text); padding: 0; -moz-appearance: textfield; }
+  .pts input::-webkit-outer-spin-button, .pts input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .addrow2.kids { flex-wrap: wrap; row-gap: 8px; }
   .addrow2 select { border: 0; background: var(--bg); border-radius: 8px; padding: 6px 4px; font-size: 14px; max-width: 150px; }
 
   #toast { position: fixed; left: 50%; bottom: calc(86px + var(--bottom-inset)); transform: translate(-50%, 20px); background: rgba(30, 30, 30, 0.92); color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 14px; max-width: calc(100% - 32px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 60; text-align: center; }
@@ -351,9 +357,10 @@
         <input type="text" placeholder="разобрать посудомойку" enterkeyhint="send" maxlength="1000">
         <button class="addbtn" type="submit" aria-label="Добавить">+</button>
       </form>
-      <div class="addrow2">
-        <label>Баллы <select id="kidsPoints"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></label>
-        <label><input type="checkbox" id="kidsAlways"> всегда (не исчезает после выполнения)</label>
+      <div class="addrow2 kids">
+        <span>Баллы</span>
+        <span class="pts"><button type="button" data-pts="-1" aria-label="Меньше">−</button><input type="number" id="kidsPoints" inputmode="numeric" min="1" max="100" value="1" aria-label="Баллы"><button type="button" data-pts="1" aria-label="Больше">+</button></span>
+        <label><input type="checkbox" id="kidsAlways" checked> ∞ повторять</label>
       </div>
     </div>
     <div class="area" id="area-kids"></div>
@@ -653,7 +660,7 @@
   function itemRow(it, opts) {
     const who = it.added_by !== V.me.id && it.added_name ? esc(it.added_name) : '';
     let meta = who;
-    if (it.list === 'kids') meta = (it.always ? '∞ всегда' : '') + (who ? (it.always ? ' · ' : '') + who : '');
+    if (it.list === 'kids') meta = (it.always ? '∞ повторяется' : '') + (who ? (it.always ? ' · ' : '') + who : '');
     let html = '<div class="item' + (it.done ? ' done' : '') + (isNew('i' + it.id) ? ' appear' : '') + '" data-id="' + it.id + '" data-order="' + it.order + '">';
     if (it.list === 'kids' && !it.done) html += '<button class="do" type="button" data-act="complete" data-id="' + it.id + '" aria-label="Сделано">✓</button>';
     else html += '<button class="check" type="button" data-act="toggle" data-id="' + it.id + '" aria-label="Отметить">' + (it.done ? '✓' : '') + '</button>';
@@ -1077,7 +1084,13 @@
     const sel = $('select', f);
     if (list === 'wish') { body.owner = wishKid; body.priority = +sel.value; }
     else if (sel) body.category = sel.value;
-    if (list === 'kids') { body.points = +$('#kidsPoints').value; body.always = $('#kidsAlways').checked; }
+    if (list === 'kids') {
+      body.points = clampPts($('#kidsPoints').value);
+      body.always = $('#kidsAlways').checked;
+      $('#kidsPoints').value = body.points;
+      storeSet('kidsPts', String(body.points)); // в следующий раз — те же баллы
+      $('#kidsAlways').checked = true; // по умолчанию дело повторяется
+    }
     input.value = '';
     haptic('impact', 'light');
     setSync('сохраняю…');
@@ -1118,8 +1131,8 @@
     } else if (it.list !== 'kids') {
       html += '<div class="field"><label class="l">Категория</label><select id="fCat"><option value="">Без категории</option>' + cats.map((c) => '<option' + (c === it.category ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>';
     } else {
-      html += '<div class="field"><label class="l">Баллы</label><select id="fPts">' + [1, 2, 3, 5, 10].map((p) => '<option' + (p === (it.points || 1) ? ' selected' : '') + '>' + p + '</option>').join('') + '</select></div>' +
-        '<div class="field sw"><span>Всегда (не исчезает после выполнения)</span><input type="checkbox" id="fAlways"' + (it.always ? ' checked' : '') + '></div>';
+      html += '<div class="field sw"><span>Баллы</span><span class="pts"><button type="button" data-pts="-1" aria-label="Меньше">−</button><input type="number" id="fPts" inputmode="numeric" min="1" max="100" value="' + (it.points || 1) + '" aria-label="Баллы"><button type="button" data-pts="1" aria-label="Больше">+</button></span></div>' +
+        '<div class="field sw"><span>∞ Повторять (после выполнения появится снова)</span><input type="checkbox" id="fAlways"' + (it.always ? ' checked' : '') + '></div>';
     }
     html += '</div><p class="hint">Исправленный перевод запомнится: в следующий раз это слово переведётся так же.</p>' +
       '<button class="bigbtn" id="fSave" type="button">Сохранить</button><button class="bigbtn danger" id="fDel" type="button">Удалить</button>';
@@ -1131,7 +1144,7 @@
       if (enChanged && en) { patch.text_en = en; if (ruChanged) patch.text_ru = ru; } // ручное исправление
       else if (ruChanged && ru) patch.text = ru; // поменяли русский — переведём заново
       if ($('#fCat') && $('#fCat').value !== it.category) patch.category = $('#fCat').value;
-      if ($('#fPts')) patch.points = +$('#fPts').value;
+      if ($('#fPts')) patch.points = clampPts($('#fPts').value);
       if ($('#fPrio')) patch.priority = +$('#fPrio').value;
       if ($('#fAlways')) patch.always = $('#fAlways').checked;
       closeSheet();
@@ -1279,6 +1292,17 @@
       change(null, () => api('POST', '/api/cards/' + ans.dataset.id + '/answer', { ok: ans.dataset.answer === '1' }));
       return;
     }
+  });
+
+  // Баллы — любое целое от 1 до 100.
+  function clampPts(v) { const n = Math.round(+v); return n >= 1 ? Math.min(n, 100) : 1; }
+  $('#kidsPoints').value = clampPts(storeGet('kidsPts', '1'));
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pts]');
+    if (!b) return;
+    const inp = $('input', b.parentNode);
+    inp.value = clampPts(clampPts(inp.value) + +b.dataset.pts);
+    haptic('select');
   });
 
   function goTab(t) {
