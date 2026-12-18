@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -11,9 +12,10 @@ import (
 
 // EntryReq — новая запись журнала. At — "2006-01-02T15:04" в часовом поясе семьи; пусто — сейчас.
 type EntryReq struct {
-	Topic string `json:"topic"`
-	Text  string `json:"text"`
-	At    string `json:"at"`
+	Tags  []string `json:"tags"`
+	Topic string   `json:"topic"` // от старой страницы, открытой до обновления: одна тема = один тег
+	Text  string   `json:"text"`
+	At    string   `json:"at"`
 }
 
 // AddEntry добавляет запись в журнал. Журнал — только для взрослых.
@@ -25,8 +27,14 @@ func (a *App) AddEntry(u state.Member, r EntryReq) error {
 	if utf8.RuneCountInString(text) > 500 {
 		text = string([]rune(text)[:500])
 	}
-	if text == "" && r.Topic == "" {
-		// С темой можно отметить просто факт, без текста; без темы нужен текст.
+	tags := []string{}
+	for _, t := range append(r.Tags, r.Topic) {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(tags, t) {
+			tags = append(tags, t)
+		}
+	}
+	if text == "" && len(tags) == 0 {
+		// С тегом можно отметить просто факт, без текста; без тегов нужен текст.
 		return fmt.Errorf("%w: напиши, что случилось", state.ErrEmpty)
 	}
 	at := a.now()
@@ -38,12 +46,16 @@ func (a *App) AddEntry(u state.Member, r EntryReq) error {
 		at = t
 	}
 	_, err := a.store.Update(func(st *state.State) error {
-		if r.Topic != "" && !st.HasCategory(state.ListJournal, r.Topic) {
-			return fmt.Errorf("%w: нет такой темы", state.ErrInvalid)
+		for _, t := range tags {
+			if !st.HasCategory(state.ListJournal, t) {
+				return fmt.Errorf("%w: нет тега «%s»", state.ErrInvalid, t)
+			}
 		}
-		st.Journal = append(st.Journal, state.Entry{
-			ID: st.NewID(), Topic: r.Topic, Text: text, At: at.UTC(), By: u.ID, ByName: u.Name,
-		})
+		e := state.Entry{ID: st.NewID(), Text: text, At: at.UTC(), By: u.ID, ByName: u.Name}
+		if len(tags) > 0 {
+			e.Tags = tags
+		}
+		st.Journal = append(st.Journal, e)
 		return nil
 	})
 	return err

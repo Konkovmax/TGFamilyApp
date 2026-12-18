@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -31,9 +33,24 @@ type call struct {
 
 func (f *fakeTelegram) handler(w http.ResponseWriter, r *http.Request) {
 	method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-	body, _ := io.ReadAll(r.Body)
 	var p map[string]any
-	json.Unmarshal(body, &p)
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		// sendDocument: поля формы и файл.
+		r.ParseMultipartForm(10 << 20)
+		p = map[string]any{}
+		for k, v := range r.MultipartForm.Value {
+			p[k] = v[0]
+		}
+		for k, fh := range r.MultipartForm.File {
+			f, _ := fh[0].Open()
+			b, _ := io.ReadAll(f)
+			f.Close()
+			p[k], p["filename"] = string(b), fh[0].Filename
+		}
+	} else {
+		body, _ := io.ReadAll(r.Body)
+		json.Unmarshal(body, &p)
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, call{method, p})
 	f.mu.Unlock()
@@ -490,16 +507,19 @@ func TestJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Тема должна существовать.
-	if err := a.AddEntry(admin, EntryReq{Text: "x", Topic: "Обещания"}); err == nil {
+	if err := a.AddEntry(admin, EntryReq{Text: "x", Tags: []string{"Обещания"}}); err == nil {
 		t.Fatal("запись с несуществующей темой принята")
 	}
 	if err := a.Category(kid, CategoryReq{List: state.ListJournal, Op: "add", Name: "Обещания"}); err == nil {
 		t.Fatal("ребёнок создал тему журнала")
 	}
-	if err := a.Category(admin, CategoryReq{List: state.ListJournal, Op: "add", Name: "Обещания"}); err != nil {
-		t.Fatal(err)
+	for _, tag := range []string{"Обещания", "Папа"} {
+		if err := a.Category(admin, CategoryReq{List: state.ListJournal, Op: "add", Name: tag}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := a.AddEntry(admin, EntryReq{Text: "папа не выполнил обещание", Topic: "Обещания", At: "2026-12-01T09:30"}); err != nil {
+	// Несколько тегов у одной записи; повтор тега не дублируется.
+	if err := a.AddEntry(admin, EntryReq{Text: "папа не выполнил обещание", Tags: []string{"Обещания", "Папа", "Папа"}, At: "2026-12-01T09:30"}); err != nil {
 		t.Fatal(err)
 	}
 	st := a.store.Snapshot()
@@ -508,7 +528,7 @@ func TestJournal(t *testing.T) {
 	}
 	e := st.Journal[1]
 	want := time.Date(2026, 12, 1, 9, 30, 0, 0, now.Location())
-	if e.Topic != "Обещания" || !e.At.Equal(want) || e.By != adminID {
+	if strings.Join(e.Tags, ",") != "Обещания,Папа" || !e.At.Equal(want) || e.By != adminID {
 		t.Fatalf("запись: %+v", e)
 	}
 	if !st.Journal[0].At.Equal(now.UTC()) {
@@ -522,16 +542,112 @@ func TestJournal(t *testing.T) {
 	if va, _ := a.ViewFor(adminID); len(va.Journal) != 2 {
 		t.Fatal("взрослый не видит журнал")
 	}
-	// Переименование и удаление темы.
+	// Переименование и удаление тега.
 	a.Category(admin, CategoryReq{List: state.ListJournal, Op: "rename", Name: "Обещания", NewName: "Слово"})
-	if a.store.Snapshot().Journal[1].Topic != "Слово" {
-		t.Fatal("тема записи не переименовалась")
+	if got := strings.Join(a.store.Snapshot().Journal[1].Tags, ","); got != "Слово,Папа" {
+		t.Fatalf("тег не переименовался: %s", got)
 	}
 	a.Category(admin, CategoryReq{List: state.ListJournal, Op: "delete", Name: "Слово"})
-	if a.store.Snapshot().Journal[1].Topic != "" {
-		t.Fatal("после удаления темы запись должна остаться без темы")
+	if got := strings.Join(a.store.Snapshot().Journal[1].Tags, ","); got != "Папа" {
+		t.Fatalf("после удаления тега остальные должны остаться: %s", got)
 	}
-	if err := a.DeleteEntry(admin, e.ID); err != nil || len(a.store.Snapshot().Journal) != 1 {
+	a.Category(admin, CategoryReq{List: state.ListJournal, Op: "delete", Name: "Папа"})
+	if a.store.Snapshot().Journal[1].Tags != nil {
+		t.Fatal("после удаления всех тегов запись остаётся без тегов")
+	}
+	// Старая страница присылает одну тему — она становится тегом.
+	a.Category(admin, CategoryReq{List: state.ListJournal, Op: "add", Name: "Старое"})
+	if err := a.AddEntry(admin, EntryReq{Topic: "Старое"}); err != nil {
+		t.Fatal(err)
+	}
+	if j := a.store.Snapshot().Journal; strings.Join(j[len(j)-1].Tags, ",") != "Старое" {
+		t.Fatalf("тема от старой страницы: %+v", j[len(j)-1])
+	}
+	if err := a.DeleteEntry(admin, e.ID); err != nil || len(a.store.Snapshot().Journal) != 2 {
 		t.Fatalf("удаление: %v", err)
+	}
+}
+
+func TestJournalTopicMigration(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"rev":3,"next_id":10,"journal":[{"id":5,"topic":"Обещания","text":"x","at":"2026-12-01T09:30:00Z","by":1,"by_name":"Макс"},{"id":6,"text":"y","at":"2026-12-02T09:30:00Z","by":1,"by_name":"Макс"}]}`), 0o644)
+	st, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := st.Snapshot().Journal
+	if len(j) != 2 || strings.Join(j[0].Tags, ",") != "Обещания" || j[0].Topic != "" || j[1].Tags != nil {
+		t.Fatalf("миграция темы в теги: %+v", j)
+	}
+}
+
+func TestCollapsedCategories(t *testing.T) {
+	a, _, _ := setup(t)
+	a.Touch(auth.User{ID: adminID, FirstName: "Макс"})
+	a.RequestAccess(context.Background(), auth.User{ID: wifeID, FirstName: "Анна"}, true)
+	a.Decide(context.Background(), adminID, wifeID, true, false)
+	admin := *a.Member(adminID)
+	if err := a.SetCollapsed(adminID, state.ListShop, "Хозтовары", true); err != nil {
+		t.Fatal(err)
+	}
+	a.SetCollapsed(adminID, state.ListShop, "Аптека", true)
+	a.SetCollapsed(adminID, state.ListShop, "Аптека", false)
+	if got := a.Member(adminID).Collapsed; strings.Join(got, "|") != "shop:Хозтовары" {
+		t.Fatalf("свёрнутые: %v", got)
+	}
+	if a.Member(wifeID).Collapsed != nil {
+		t.Fatal("свёрнутое должно быть только у того, кто свернул")
+	}
+	if err := a.SetCollapsed(adminID, state.ListJournal, "x", true); err == nil {
+		t.Fatal("сворачивать можно только покупки и дела")
+	}
+	// Переименование категории переносит «свёрнуто», удаление — убирает.
+	a.Category(admin, CategoryReq{List: state.ListShop, Op: "rename", Name: "Хозтовары", NewName: "Строительное"})
+	if got := a.Member(adminID).Collapsed; strings.Join(got, "|") != "shop:Строительное" {
+		t.Fatalf("после переименования: %v", got)
+	}
+	a.Category(admin, CategoryReq{List: state.ListShop, Op: "delete", Name: "Строительное"})
+	if a.Member(adminID).Collapsed != nil {
+		t.Fatal("после удаления категории свёрнутое должно исчезнуть")
+	}
+}
+
+func TestBackup(t *testing.T) {
+	a, ft, now := setup(t)
+	ctx := context.Background()
+	a.Touch(auth.User{ID: adminID, FirstName: "Макс"})
+	a.HandleUpdate(ctx, msgUpdate(adminID, "Макс", "/start"))
+	a.RequestAccess(ctx, auth.User{ID: wifeID, FirstName: "Анна"}, true)
+	a.Decide(ctx, adminID, wifeID, true, false)
+	ft.reset()
+
+	// Не администратор — нельзя.
+	if err := a.SendBackup(ctx, *a.Member(wifeID)); err == nil {
+		t.Fatal("копию запросил не администратор")
+	}
+	if err := a.SendBackup(ctx, *a.Member(adminID)); err != nil {
+		t.Fatal(err)
+	}
+	docs := ft.sent("sendDocument")
+	if len(docs) != 1 || docs[0].Params["chat_id"] != "100" || !strings.Contains(docs[0].Params["document"].(string), `"members"`) ||
+		!strings.HasPrefix(docs[0].Params["filename"].(string), "family-backup-") {
+		t.Fatalf("копия по кнопке: %+v", docs)
+	}
+
+	// Автоматически: сразу (копий ещё не было), потом не раньше чем через 2 недели.
+	ft.reset()
+	a.autoBackup(ctx)
+	if n := len(ft.sent("sendDocument")); n != 1 {
+		t.Fatalf("первая автокопия: %d (жена не администратор — ей не шлём)", n)
+	}
+	*now = now.Add(13 * 24 * time.Hour)
+	a.autoBackup(ctx)
+	if n := len(ft.sent("sendDocument")); n != 1 {
+		t.Fatalf("раньше двух недель копий быть не должно: %d", n)
+	}
+	*now = now.Add(2 * 24 * time.Hour)
+	a.autoBackup(ctx)
+	if n := len(ft.sent("sendDocument")); n != 2 {
+		t.Fatalf("через две недели — новая копия: %d", n)
 	}
 }

@@ -102,6 +102,9 @@ func (a *App) Run(ctx context.Context) {
 	defer tick.Stop()
 	trTick := time.NewTicker(2 * time.Minute)
 	defer trTick.Stop()
+	// Резервная копия: первая проверка через пару минут после запуска, потом раз в час.
+	backupTick := time.NewTimer(2 * time.Minute)
+	defer backupTick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -111,6 +114,9 @@ func (a *App) Run(ctx context.Context) {
 			a.checkReminders(ctx)
 		case <-trTick.C:
 			a.retryTranslations(ctx)
+		case <-backupTick.C:
+			a.autoBackup(ctx)
+			backupTick.Reset(time.Hour)
 		}
 	}
 }
@@ -345,6 +351,55 @@ func (a *App) SetMySettings(uid int64, notify, canMessage *bool) error {
 		return nil
 	})
 	return err
+}
+
+// SetCollapsed сворачивает или разворачивает категорию — только у этого человека.
+func (a *App) SetCollapsed(uid int64, list, category string, collapsed bool) error {
+	if list != state.ListShop && list != state.ListTodo {
+		return state.ErrInvalid
+	}
+	key := state.CollapseKey(list, category)
+	_, err := a.store.Update(func(st *state.State) error {
+		m := st.Member(uid)
+		if m == nil {
+			return state.ErrNotFound
+		}
+		kept := []string{}
+		for _, k := range m.Collapsed {
+			if k != key {
+				kept = append(kept, k)
+			}
+		}
+		if collapsed {
+			kept = append(kept, key)
+		}
+		m.Collapsed = kept
+		if len(kept) == 0 {
+			m.Collapsed = nil
+		}
+		return nil
+	})
+	return err
+}
+
+// renameCollapsed переименовывает (to != "") или убирает свёрнутую категорию у всех.
+func renameCollapsed(st *state.State, from, to string) {
+	for i := range st.Members {
+		m := &st.Members[i]
+		kept := m.Collapsed[:0]
+		for _, k := range m.Collapsed {
+			switch {
+			case k != from:
+				kept = append(kept, k)
+			case to != "":
+				kept = append(kept, to)
+			}
+		}
+		m.Collapsed = kept
+		if len(kept) == 0 {
+			m.Collapsed = nil
+		}
+	}
 }
 
 // handleSendError: если пользователь не разрешил боту писать, запоминаем это.
@@ -714,11 +769,14 @@ func (a *App) Category(u state.Member, r CategoryReq) error {
 			}
 			if r.List == state.ListJournal {
 				for i := range st.Journal {
-					if st.Journal[i].Topic == r.Name {
-						st.Journal[i].Topic = r.NewName
+					for j, t := range st.Journal[i].Tags {
+						if t == r.Name {
+							st.Journal[i].Tags[j] = r.NewName
+						}
 					}
 				}
 			}
+			renameCollapsed(st, state.CollapseKey(r.List, r.Name), state.CollapseKey(r.List, r.NewName))
 			for k, v := range st.CatMemory {
 				if v == r.Name && strings.HasPrefix(k, r.List+"|") {
 					st.CatMemory[k] = r.NewName
@@ -736,11 +794,20 @@ func (a *App) Category(u state.Member, r CategoryReq) error {
 			}
 			if r.List == state.ListJournal {
 				for i := range st.Journal {
-					if st.Journal[i].Topic == r.Name {
-						st.Journal[i].Topic = "" // записи остаются, просто без темы
+					e := &st.Journal[i]
+					kept := e.Tags[:0]
+					for _, t := range e.Tags {
+						if t != r.Name {
+							kept = append(kept, t) // записи остаются, только без этого тега
+						}
+					}
+					e.Tags = kept
+					if len(e.Tags) == 0 {
+						e.Tags = nil
 					}
 				}
 			}
+			renameCollapsed(st, state.CollapseKey(r.List, r.Name), "")
 			for k, v := range st.CatMemory {
 				if v == r.Name && strings.HasPrefix(k, r.List+"|") {
 					delete(st.CatMemory, k)

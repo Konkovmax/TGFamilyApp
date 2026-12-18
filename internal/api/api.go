@@ -50,6 +50,8 @@ func (s *Server) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/cards/{id}/answer", s.user(true, s.answerCard))
 	mux.HandleFunc("DELETE /api/cards/{id}", s.user(true, s.deleteCard))
 	mux.HandleFunc("POST /api/journal", s.user(true, s.addEntry))
+	mux.HandleFunc("POST /api/me/collapse", s.user(true, s.collapse))
+	mux.HandleFunc("POST /api/admin/backup", s.user(true, s.backup))
 	mux.HandleFunc("DELETE /api/journal/{id}", s.user(true, s.deleteEntry))
 
 	// Только администраторам.
@@ -243,6 +245,23 @@ func (s *Server) deleteEvent(w http.ResponseWriter, r *http.Request, u ctxUser) 
 	if id, ok := pathID(w, r); ok {
 		s.done(w, u, s.App.DeleteEvent(id))
 	}
+}
+
+// ---------- Свёрнутые категории и резервная копия ----------
+
+func (s *Server) collapse(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body struct {
+		List      string `json:"list"`
+		Category  string `json:"category"`
+		Collapsed bool   `json:"collapsed"`
+	}
+	if readJSON(w, r, &body) {
+		s.done(w, u, s.App.SetCollapsed(u.member.ID, body.List, body.Category, body.Collapsed))
+	}
+}
+
+func (s *Server) backup(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	s.done(w, u, s.App.SendBackup(r.Context(), u.member))
 }
 
 // ---------- Журнал ----------

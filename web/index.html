@@ -80,9 +80,19 @@
   .done .txt { color: var(--hint); text-decoration: line-through; }
   .handle { flex: none; width: 40px; align-self: stretch; display: grid; place-items: center; color: var(--hint); font-size: 18px; letter-spacing: -3px; cursor: grab; touch-action: none; }
   .del { flex: none; width: 40px; height: 40px; border: 0; background: none; color: var(--hint); font-size: 22px; cursor: pointer; }
-  .cat.empty { display: none; }
-  body.dragging .cat.empty { display: block; }
-  body.dragging .cat.empty .card { min-height: 44px; border: 2px dashed var(--sep); background: transparent; }
+  /* Пустая категория видна всегда (кроме «Без категории») — в неё можно перетащить. */
+  .cat.vacant.nocat { display: none; }
+  body.dragging .cat.vacant.nocat { display: block; }
+  .cat.vacant .card { min-height: 44px; border: 2px dashed var(--sep); background: transparent; box-shadow: none !important; }
+  .cat.vacant.drop-into .card { border-color: var(--btn); }
+  .cat.vacant .card::after { content: "пусто — перетащи сюда за ⋮⋮"; display: block; padding: 12px 14px; font-size: 13px; color: var(--hint); }
+  .cat .sec { cursor: pointer; -webkit-user-select: none; user-select: none; }
+  .cat .chev { display: inline-block; width: 14px; margin-left: 2px; color: var(--hint); font-size: 12px; transition: transform 0.2s; }
+  .cat.collapsed .chev { transform: rotate(-90deg); }
+  .cat.collapsed .card { display: none; }
+  .cat.collapsed .sec { margin-bottom: 0; }
+  .cat.collapsed .cath { opacity: 0.75; }
+  .cat.collapsed.drop-into .sec { box-shadow: inset 0 0 0 2px var(--btn); border-radius: 10px; }
   .ghost { position: fixed; z-index: 50; pointer-events: none; opacity: 0.92; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); border-radius: 10px; }
   .dragging-src { opacity: 0.3; }
   .drop-before { box-shadow: inset 0 3px 0 var(--btn); }
@@ -253,13 +263,17 @@
   .jrow .tm { flex: none; width: 44px; color: var(--hint); font-variant-numeric: tabular-nums; padding-top: 1px; }
   .jrow .t { flex: 1; min-width: 0; word-break: break-word; }
   .jrow .del { height: 28px; }
+  .calm { margin: 0 0 8px; padding: 10px 14px; border-radius: 12px; background: var(--accent-bg); color: var(--btn); font-size: 14.5px; font-weight: 600; }
+  .jtags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
+  .tchip { border: 1.5px solid var(--c); background: transparent; color: var(--c); border-radius: 14px; padding: 4px 11px; font-size: 13.5px; cursor: pointer; transition: background 0.15s, color 0.15s; }
+  .tchip.on { background: var(--c); color: #fff; }
   .tbadge { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 8px; margin-right: 4px; }
   .when { border: 0; background: var(--bg); border-radius: 8px; padding: 5px 6px; font-size: 14px; }
   /* Баллы: любое число, кнопки − / + */
-  .pts { display: inline-flex; align-items: center; background: var(--bg); border-radius: 10px; }
-  .pts button { border: 0; background: none; width: 34px; height: 32px; font-size: 20px; line-height: 1; color: var(--btn); cursor: pointer; padding: 0; }
-  .pts input { width: 38px; border: 0; background: transparent; text-align: center; font-size: 16px; font-weight: 600; color: var(--text); padding: 0; -moz-appearance: textfield; }
-  .pts input::-webkit-outer-spin-button, .pts input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .stepper { display: inline-flex; align-items: center; background: var(--bg); border-radius: 10px; }
+  .stepper button { border: 0; background: none; width: 34px; height: 32px; font-size: 20px; line-height: 1; color: var(--btn); cursor: pointer; padding: 0; }
+  .stepper input { width: 38px; border: 0; background: transparent; text-align: center; font-size: 16px; font-weight: 600; color: var(--text); padding: 0; -moz-appearance: textfield; }
+  .stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
   .addrow2.kids { flex-wrap: wrap; row-gap: 8px; }
   .addrow2 select { border: 0; background: var(--bg); border-radius: 8px; padding: 6px 4px; font-size: 14px; max-width: 150px; }
 
@@ -359,7 +373,7 @@
       </form>
       <div class="addrow2 kids">
         <span>Баллы</span>
-        <span class="pts"><button type="button" data-pts="-1" aria-label="Меньше">−</button><input type="number" id="kidsPoints" inputmode="numeric" min="1" max="100" value="1" aria-label="Баллы"><button type="button" data-pts="1" aria-label="Больше">+</button></span>
+        <span class="stepper"><button type="button" data-pts="-1" aria-label="Меньше">−</button><input type="number" id="kidsPoints" inputmode="numeric" min="1" max="100" value="1" aria-label="Баллы"><button type="button" data-pts="1" aria-label="Больше">+</button></span>
         <label><input type="checkbox" id="kidsAlways" checked> ∞ повторять</label>
       </div>
     </div>
@@ -397,19 +411,20 @@
   <!-- Журнал (только взрослым) -->
   <section id="tab-journal" class="tab" hidden>
     <div class="card" id="jStats"></div>
-    <div class="sec"><h2>Новая запись</h2><button class="linkbtn" type="button" id="jTopics">Темы</button></div>
+    <div class="sec"><h2>Новая запись</h2><button class="linkbtn" type="button" id="jTopics">Теги</button></div>
+    <div class="calm" id="jCalm">🎙 Хочешь кричать — включи диктофон</div>
     <div class="card">
       <form class="add" id="jAdd" autocomplete="off">
         <input type="text" id="jText" placeholder="что произошло" enterkeyhint="send" maxlength="500">
         <button class="addbtn" type="submit" aria-label="Записать">+</button>
       </form>
+      <div class="jtags" id="jTags" hidden></div>
       <div class="addrow2">
-        <select id="jTopic" aria-label="Тема" hidden></select>
         <button type="button" class="linkbtn" id="jWhenBtn">🕒 сейчас</button>
         <input type="datetime-local" class="when" id="jWhen" hidden>
       </div>
     </div>
-    <p class="hint">Видят только взрослые. Тема не обязательна — темы можно завести в «Темы».</p>
+    <p class="hint">Видят только взрослые. Теги не обязательны, у записи их может быть несколько — завести можно в «Теги».</p>
     <div class="area" id="area-journal"></div>
   </section>
 
@@ -713,12 +728,14 @@
     const cats = [''].concat(V.categories[list] || []);
     let html = '';
     if (!items.length) html += '<div class="empty">' + (list === 'shop' ? 'Список пуст. Напиши, что купить — можно сразу несколько через запятую.' : 'Дел пока нет.') + '</div>';
+    const folded = V.me.collapsed || [];
     cats.forEach((c) => {
       const inCat = todo.filter((i) => i.category === c).sort(byOrder);
       const cs = catStyle(list, c);
-      html += '<div class="cat' + (inCat.length ? '' : ' empty') + '" data-cat="' + esc(c) + '">' +
-        '<div class="sec"><h2 class="cath" style="color:' + cs.color + '"><span class="cico" style="background:' + rgba(cs.color, 0.16) + '">' + esc(cs.icon) + '</span>' +
-        esc(c || 'Без категории') + (inCat.length ? ' · ' + inCat.length : '') + '</h2></div>' +
+      const isFolded = folded.indexOf(list + ':' + c) >= 0;
+      html += '<div class="cat' + (inCat.length ? '' : ' vacant') + (c ? '' : ' nocat') + (isFolded ? ' collapsed' : '') + '" data-cat="' + esc(c) + '">' +
+        '<div class="sec" data-fold="' + esc(c) + '" data-list="' + list + '"><h2 class="cath" style="color:' + cs.color + '"><span class="cico" style="background:' + rgba(cs.color, 0.16) + '">' + esc(cs.icon) + '</span>' +
+        esc(c || 'Без категории') + ' · ' + inCat.length + '<span class="chev">▾</span></h2></div>' +
         '<div class="card" style="box-shadow: inset 4px 0 0 ' + cs.color + '">' + inCat.map((i) => itemRow(i, { drag: true })).join('') + '</div></div>';
     });
     if (done.length) {
@@ -845,11 +862,13 @@
   }
 
   // ---------- Журнал ----------
-  let jFilter = storeGet('jFilter', 'all'); // all | none | t:<тема>
+  let jFilter = storeGet('jFilter', 'all'); // all | none | t:<тег>
+  const jSel = new Set(); // теги новой записи; по умолчанию — без тегов
+  const tagsOf = (e) => e.tags || [];
   function jMatch(e) {
     if (jFilter === 'all') return true;
-    if (jFilter === 'none') return !e.topic;
-    return e.topic === jFilter.slice(2);
+    if (jFilter === 'none') return !tagsOf(e).length;
+    return tagsOf(e).indexOf(jFilter.slice(2)) >= 0;
   }
   function jCounts(list) {
     const now = new Date();
@@ -873,7 +892,7 @@
 
     let st = '';
     if (topics.length) {
-      st += '<div class="seg wrap">' + [['all', 'Все'], ['none', 'Без темы']].concat(topics.map((t) => ['t:' + t, t]))
+      st += '<div class="seg wrap">' + [['all', 'Все'], ['none', 'Без тегов']].concat(topics.map((t) => ['t:' + t, t]))
         .map((f) => '<button type="button" data-jf="' + esc(f[0]) + '" class="' + (jFilter === f[0] ? 'on' : '') + '">' +
           (f[0].indexOf('t:') === 0 ? '<span class="catdot" style="background:' + catStyle('journal', f[1]).color + '"></span>' : '') + esc(f[1]) + '</button>').join('') + '</div>';
     } else st += '<div style="height:8px"></div>';
@@ -890,26 +909,18 @@
     const color = jFilter.indexOf('t:') === 0 ? catStyle('journal', jFilter.slice(2)).color : 'var(--btn)';
     st += '<div class="chart">' + cnt.map((n, i) => '<div class="col' + (i === 7 ? ' now' : '') + '"><span class="n">' + (n || '') + '</span><div class="b" style="height:' + Math.max(2, Math.round(n / max * 80)) + 'px;background:' + color + '"></div></div>').join('') + '</div>' +
       '<div class="clbl">' + weeks.map((ws, i) => '<span>' + (i === 7 ? 'эта' : ws.getDate() + '.' + pad(ws.getMonth() + 1)) + '</span>').join('') + '</div>';
-    // Разбивка по темам — когда темы есть и выбрано «Все».
+    // Разбивка по тегам — когда теги есть и выбрано «Все».
+    // Запись с несколькими тегами считается в каждом из них.
     if (topics.length && jFilter === 'all' && all.length) {
       const row = (name, entries, dot) => { const k = jCounts(entries); return '<div class="brk"><span>' + dot + esc(name) + '</span><span>' + k.week + '</span><span>' + k.month + '</span><span>' + k.total + '</span></div>'; };
-      st += '<div class="brk h"><span>тема</span><span>нед.</span><span>мес.</span><span>всего</span></div>' +
-        topics.map((t) => row(t, all.filter((e) => e.topic === t), '<span class="catdot" style="background:' + catStyle('journal', t).color + '"></span>')).join('') +
-        row('Без темы', all.filter((e) => !e.topic), '<span class="catdot" style="background:#8e8e93"></span>');
+      st += '<div class="brk h"><span>тег</span><span>нед.</span><span>мес.</span><span>всего</span></div>' +
+        topics.map((t) => row(t, all.filter((e) => tagsOf(e).indexOf(t) >= 0), '<span class="catdot" style="background:' + catStyle('journal', t).color + '"></span>')).join('') +
+        row('Без тегов', all.filter((e) => !tagsOf(e).length), '<span class="catdot" style="background:#8e8e93"></span>');
+      if (all.some((e) => tagsOf(e).length > 1)) st += '<p class="hint" style="margin:4px 14px 10px">Запись с несколькими тегами считается в каждом из них, поэтому сумма строк может быть больше «всего».</p>';
     }
     $('#jStats').innerHTML = st;
 
-    // Выбор темы для новой записи (по умолчанию — без темы).
-    const sel = $('#jTopic');
-    const key = topics.join('|');
-    if (sel.dataset.key !== key) {
-      const cur = sel.value;
-      sel.innerHTML = '<option value="">без темы</option>' + topics.map((t) => '<option>' + esc(t) + '</option>').join('');
-      sel.value = topics.indexOf(cur) >= 0 ? cur : '';
-      sel.dataset.key = key;
-    }
-    sel.hidden = !topics.length;
-    $('#jText').placeholder = sel.value ? 'что произошло (можно пусто)' : 'что произошло';
+    renderJTags();
 
     let html = '';
     if (!all.length) html = '<div class="empty">Записей пока нет. Пиши коротко, что произошло — дата и время ставятся сами, их можно поменять.</div>';
@@ -924,11 +935,11 @@
         html += '<div class="dayhdr">' + esc(dayLabel(d)) + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '') + '</div><div class="card">';
         lastDay = dk; open = true;
       }
-      const ts = e.topic ? catStyle('journal', e.topic) : null;
+      const badges = tagsOf(e).map((t) => { const ts = catStyle('journal', t); return '<span class="tbadge" style="background:' + rgba(ts.color, 0.16) + ';color:' + ts.color + '">' + esc(t) + '</span>'; }).join('');
       const canDel = e.by === V.me.id || V.me.admin;
       html += '<div class="jrow' + (isNew('j' + e.id) ? ' appear' : '') + '"><span class="tm">' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '</span><div class="t">' +
         (e.text ? esc(e.text) : '<span class="small">без текста</span>') +
-        '<div class="meta">' + (ts ? '<span class="tbadge" style="background:' + rgba(ts.color, 0.16) + ';color:' + ts.color + '">' + esc(e.topic) + '</span>' : '') + esc(e.by_name || '') + '</div></div>' +
+        '<div class="meta">' + badges + esc(e.by_name || '') + '</div></div>' +
         (canDel ? '<button class="del" type="button" data-act="delEntry" data-id="' + e.id + '" aria-label="Удалить">×</button>' : '') + '</div>';
     });
     if (open) html += '</div>';
@@ -1131,7 +1142,7 @@
     } else if (it.list !== 'kids') {
       html += '<div class="field"><label class="l">Категория</label><select id="fCat"><option value="">Без категории</option>' + cats.map((c) => '<option' + (c === it.category ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>';
     } else {
-      html += '<div class="field sw"><span>Баллы</span><span class="pts"><button type="button" data-pts="-1" aria-label="Меньше">−</button><input type="number" id="fPts" inputmode="numeric" min="1" max="100" value="' + (it.points || 1) + '" aria-label="Баллы"><button type="button" data-pts="1" aria-label="Больше">+</button></span></div>' +
+      html += '<div class="field sw"><span>Баллы</span><span class="stepper"><button type="button" data-pts="-1" aria-label="Меньше">−</button><input type="number" id="fPts" inputmode="numeric" min="1" max="100" value="' + (it.points || 1) + '" aria-label="Баллы"><button type="button" data-pts="1" aria-label="Больше">+</button></span></div>' +
         '<div class="field sw"><span>∞ Повторять (после выполнения появится снова)</span><input type="checkbox" id="fAlways"' + (it.always ? ' checked' : '') + '></div>';
     }
     html += '</div><p class="hint">Исправленный перевод запомнится: в следующий раз это слово переведётся так же.</p>' +
@@ -1158,6 +1169,16 @@
     if (pressFired) { pressFired = false; e.preventDefault(); return; }
     const t = e.target;
 
+    const fold = t.closest('[data-fold]');
+    if (fold) {
+      // Свернуть / развернуть категорию — только у себя.
+      const key = fold.dataset.list + ':' + fold.dataset.fold;
+      const on = (V.me.collapsed || []).indexOf(key) < 0;
+      haptic('select');
+      change(() => { V.me.collapsed = (V.me.collapsed || []).filter((k) => k !== key).concat(on ? [key] : []); },
+        () => api('POST', '/api/me/collapse', { list: fold.dataset.list, category: fold.dataset.fold, collapsed: on }));
+      return;
+    }
     const navb = t.closest('#nav button');
     if (navb) {
       if (navb.dataset.tab === 'more') { haptic('select'); moreMenu(); return; }
@@ -1325,13 +1346,31 @@
   // ---------- Журнал: новая запись ----------
   function nowLocal() { const d = new Date(); return ymd(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   $('#jWhenBtn').onclick = () => { $('#jWhenBtn').hidden = true; const w = $('#jWhen'); w.hidden = false; w.value = nowLocal(); w.focus(); };
-  $('#jTopic').onchange = () => { $('#jText').placeholder = $('#jTopic').value ? 'что произошло (можно пусто)' : 'что произошло'; };
+  // Теги новой записи: можно выбрать несколько.
+  function renderJTags() {
+    const tags = V.categories.journal || [];
+    [...jSel].forEach((t) => { if (tags.indexOf(t) < 0) jSel.delete(t); });
+    const box = $('#jTags');
+    box.hidden = !tags.length;
+    box.innerHTML = tags.map((t) => '<button type="button" class="tchip' + (jSel.has(t) ? ' on' : '') + '" data-jtag="' + esc(t) + '" style="--c:' + catStyle('journal', t).color + '">' + esc(t) + '</button>').join('');
+    $('#jText').placeholder = jSel.size ? 'что произошло (можно пусто)' : 'что произошло';
+  }
+  $('#jTags').onclick = (e) => {
+    const b = e.target.closest('[data-jtag]');
+    if (!b) return;
+    const t = b.dataset.jtag;
+    if (jSel.has(t)) jSel.delete(t); else jSel.add(t);
+    haptic('select');
+    renderJTags();
+  };
   $('#jAdd').addEventListener('submit', (e) => {
     e.preventDefault();
-    const text = $('#jText').value.trim(), topic = $('#jTopic').value;
-    if (!text && !topic) { toast('Напиши, что произошло'); return; }
+    const text = $('#jText').value.trim();
+    if (!text && !jSel.size) { toast('Напиши, что произошло'); return; }
     const w = $('#jWhen');
-    const body = { text: text, topic: topic, at: !w.hidden && w.value ? w.value : '' };
+    const body = { text: text, tags: [...jSel], at: !w.hidden && w.value ? w.value : '' };
+    jSel.clear();
+    renderJTags();
     $('#jText').value = '';
     w.hidden = true; w.value = ''; $('#jWhenBtn').hidden = false;
     haptic('impact', 'light');
@@ -1592,13 +1631,13 @@
     const catLists = Object.keys(LISTS).filter((l) => l !== 'journal' || !m.kid);
     if (catLists.indexOf(settingsCatList) < 0) settingsCatList = 'shop';
     const cats = V.categories[settingsCatList] || [];
-    html += '<div class="sec"><h2>' + (settingsCatList === 'journal' ? 'Темы журнала' : 'Категории') + '</h2></div><div class="card"><div class="seg" id="sCatList">' +
+    html += '<div class="sec"><h2>' + (settingsCatList === 'journal' ? 'Теги журнала' : 'Категории') + '</h2></div><div class="card"><div class="seg" id="sCatList">' +
       catLists.map((l) => '<button type="button" data-catlist="' + l + '" class="' + (settingsCatList === l ? 'on' : '') + '">' + LISTS[l] + '</button>').join('') + '</div>' +
       cats.map((c, i) => '<div class="mem"><div class="n"><span class="catdot" style="background:' + catStyle(settingsCatList, c).color + '"></span>' + esc(catStyle(settingsCatList, c).icon) + ' ' + esc(c) + '</div>' +
         (i > 0 ? '<button class="linkbtn" data-cat-op="up" data-name="' + esc(c) + '">↑</button> ' : '') +
         '<button class="linkbtn" data-cat-op="rename" data-name="' + esc(c) + '">Переименовать</button> <button class="linkbtn danger" data-cat-op="delete" data-name="' + esc(c) + '">×</button></div>').join('') +
-      '<form class="add" id="sCatAdd"><input type="text" placeholder="' + (settingsCatList === 'journal' ? 'Новая тема' : 'Новая категория') + '" maxlength="30"><button class="addbtn" type="submit">+</button></form></div>' +
-      (settingsCatList === 'journal' ? '<p class="hint">Темы не обязательны: без них журнал просто считает все записи.</p>' : '');
+      '<form class="add" id="sCatAdd"><input type="text" placeholder="' + (settingsCatList === 'journal' ? 'Новый тег' : 'Новая категория') + '" maxlength="30"><button class="addbtn" type="submit">+</button></form></div>' +
+      (settingsCatList === 'journal' ? '<p class="hint">Теги не обязательны: без них журнал просто считает все записи. У одной записи может быть несколько тегов.</p>' : '');
 
     html += '<div class="sec"><h2>Перевод</h2></div><div class="card"><div class="field small">' +
       (V.translator ? 'Переводит <b>' + esc(V.translator) + '</b>. Если сервис недоступен или кончился лимит — позиции переведутся позже сами. Неудачный перевод можно исправить: удерживай слово → Изменить.' : 'Перевод выключен на сервере.') + '</div>' +
@@ -1606,8 +1645,13 @@
       (m.admin && V.translator ? '<div class="field"><button class="linkbtn" id="sRetr" type="button">Перевести всё заново</button><div class="small">Например, после смены переводчика. Исправленное вручную не трогается.</div></div>' : '') +
       '</div>';
 
-    if (m.admin) html += '<div class="sec"><h2>Версия</h2></div><div class="card" id="sVer"><div class="field small">Проверяю…</div></div>';
+    if (m.admin) {
+      html += '<div class="sec"><h2>Резервная копия</h2></div><div class="card"><div class="field"><button class="linkbtn" id="sBackup" type="button">💾 Прислать копию в Telegram</button>' +
+        '<div class="small">Бот пришлёт файл со всеми данными. Раз в 2 недели он делает это сам — администраторам. Хранится в Telegram, то есть отдельно от сервера.</div></div></div>';
+      html += '<div class="sec"><h2>Версия</h2></div><div class="card" id="sVer"><div class="field small">Проверяю…</div></div>';
+    }
     box.innerHTML = html;
+    if (m.admin && lastVer) renderVersion(lastVer);
 
     $('#sNotify').onchange = (x) => change(null, () => api('POST', '/api/me', { notify: x.target.checked }));
     if ($('#sHome')) {
@@ -1660,10 +1704,15 @@
           return;
         }
         const go = () => change(null, () => api('POST', '/api/categories', { list: settingsCatList, op: kind, name: name })).then(renderSettings);
-        if (kind === 'delete') confirmBox(settingsCatList === 'journal' ? 'Удалить тему «' + name + '»? Записи останутся, но без темы.' : 'Удалить категорию «' + name + '»? Позиции из неё станут «без категории».', (ok) => ok && go()); else go();
+        if (kind === 'delete') confirmBox(settingsCatList === 'journal' ? 'Удалить тег «' + name + '»? Записи останутся, только без этого тега.' : 'Удалить категорию «' + name + '»? Позиции из неё станут «без категории».', (ok) => ok && go()); else go();
         return;
       }
       if (x.target.closest('#sCheck')) { checkVersion(true); return; }
+      if (x.target.closest('#sBackup')) {
+        setSync('отправляю…');
+        api('POST', '/api/admin/backup').then(() => { setSync(''); toast('Готово — файл в чате с ботом'); }).catch(handleError);
+        return;
+      }
       if (x.target.closest('#sRetr')) {
         confirmBox('Перевести заново все позиции и события? Это займёт пару минут.', (ok) => ok && api('POST', '/api/admin/retranslate')
           .then((r) => toast('Запущено: ' + r.count + ' шт. Списки обновятся сами.')).catch(handleError));
@@ -1686,7 +1735,9 @@
   }
 
   function checkVersion() { api('GET', '/api/admin/version').then(renderVersion).catch(() => { const b = $('#sVer'); if (b) b.innerHTML = '<div class="field small">Не удалось узнать версию</div>'; }); }
+  let lastVer = null; // чтобы перерисовка настроек (пришли свежие данные) не теряла версию
   function renderVersion(v) {
+    lastVer = v;
     const b = $('#sVer');
     if (!b) return;
     const fresh = v.latest && v.commit && v.latest.indexOf(v.commit) === 0;

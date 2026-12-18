@@ -63,7 +63,11 @@ type Member struct {
 	CanMessage  bool       `json:"can_message"`   // бот может ему писать (нажал Start или разрешил в приложении)
 	RequestedAt *time.Time `json:"requested_at,omitempty"`
 	JoinedAt    *time.Time `json:"joined_at,omitempty"`
+	Collapsed   []string   `json:"collapsed,omitempty"` // свёрнутые категории: "список:категория", у каждого свои
 }
+
+// CollapseKey — ключ свёрнутой категории в Member.Collapsed.
+func CollapseKey(list, category string) string { return list + ":" + category }
 
 // Item — позиция в списке покупок, дел или детских дел.
 type Item struct {
@@ -89,7 +93,8 @@ type Item struct {
 // Entry — запись в журнале: что случилось и когда. Тема необязательна.
 type Entry struct {
 	ID     int64     `json:"id"`
-	Topic  string    `json:"topic,omitempty"`
+	Topic  string    `json:"topic,omitempty"` // устарело: была одна тема, теперь — Tags
+	Tags   []string  `json:"tags,omitempty"`  // теги записи (их список — Categories[ListJournal])
 	Text   string    `json:"text,omitempty"`
 	At     time.Time `json:"at"`
 	By     int64     `json:"by"`
@@ -160,9 +165,20 @@ type State struct {
 	Events      []Event              `json:"events"`
 	Cards       []Card               `json:"cards"`
 	Journal     []Entry              `json:"journal"`
-	Sent        map[string]time.Time `json:"sent"`      // уже отправленные напоминания
-	TrCache     map[string]string    `json:"tr_cache"`  // кеш переводов
-	BotChats    map[string]bool      `json:"bot_chats"` // кто нажал Start у бота (ключ — ID строкой)
+	Sent        map[string]time.Time `json:"sent"`               // уже отправленные напоминания
+	TrCache     map[string]string    `json:"tr_cache"`           // кеш переводов
+	BotChats    map[string]bool      `json:"bot_chats"`          // кто нажал Start у бота (ключ — ID строкой)
+	BackupAt    time.Time            `json:"backup_at,omitzero"` // когда бот последний раз сам присылал резервную копию
+}
+
+// HasTag — есть ли у записи тег.
+func (e Entry) HasTag(t string) bool {
+	for _, x := range e.Tags {
+		if x == t {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultCategories — категории, с которых начинаем.
@@ -208,6 +224,15 @@ func (s *State) normalize() {
 	}
 	if s.Members == nil {
 		s.Members = []Member{}
+	}
+	// Журнал: одна тема → список тегов.
+	for i := range s.Journal {
+		if e := &s.Journal[i]; e.Topic != "" {
+			if !e.HasTag(e.Topic) {
+				e.Tags = append(e.Tags, e.Topic)
+			}
+			e.Topic = ""
+		}
 	}
 	if s.Items == nil {
 		s.Items = []Item{}
@@ -351,6 +376,13 @@ func (s *Store) set(st *State) error {
 	}
 	s.cur, s.raw = st, b
 	return nil
+}
+
+// Raw — копия state.json как он лежит на диске: для резервной копии.
+func (s *Store) Raw() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]byte(nil), s.raw...)
 }
 
 // Snapshot — текущее состояние только для чтения. Менять его нельзя.

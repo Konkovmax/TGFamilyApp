@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -45,11 +47,35 @@ func (b *Bot) call(ctx context.Context, method string, params, out any) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.baseURL+"/bot"+b.token+"/"+method, bytes.NewReader(body))
+	return b.do(ctx, method, bytes.NewReader(body), "application/json", out)
+}
+
+// SendDocument присылает файл (до 50 МБ) с подписью.
+func (b *Bot) SendDocument(ctx context.Context, chatID int64, fileName string, data []byte, caption string) error {
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	w.WriteField("chat_id", strconv.FormatInt(chatID, 10))
+	if caption != "" {
+		w.WriteField("caption", caption)
+		w.WriteField("parse_mode", "HTML")
+	}
+	fw, err := w.CreateFormFile("document", fileName)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	fw.Write(data)
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return b.do(ctx, "sendDocument", &buf, w.FormDataContentType(), nil)
+}
+
+func (b *Bot) do(ctx context.Context, method string, body io.Reader, contentType string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.baseURL+"/bot"+b.token+"/"+method, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", contentType)
 	resp, err := b.hc.Do(req)
 	if err != nil {
 		// Не показываем URL: в нём токен.
