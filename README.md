@@ -135,6 +135,7 @@ docker compose start app
 | `web/index.html` | страница Mini App (встраивается в бинарник) |
 | `deploy/update.sh` | обновление с GitHub (вручную или по кнопке через cron) |
 | `sandbox/` | песочница возможностей Mini App |
+| `sites/game/` | прототип игры, отдаётся Caddy как статичный сайт на `game.boost2b.pro` |
 
 ## Запуск на своём компьютере
 
