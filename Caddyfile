@@ -2,3 +2,12 @@
 	encode gzip
 	reverse_proxy app:8080
 }
+
+# Прототип игры для клиентки: статичная страница из папки sites/game.
+# Файлы берутся прямо из репозитория, поэтому после git pull новая версия видна сразу.
+game.boost2b.pro {
+	encode gzip
+	header Cache-Control "no-cache"
+	root * /srv/game
+	file_server
+}

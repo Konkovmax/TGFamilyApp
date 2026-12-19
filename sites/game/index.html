@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Прототип игры для академии</title>
+<meta name="claude:search" content="Кликабельный прототип мини-приложения для Telegram в трёх формах: трансформационная игра по Древу жизни с выбором варианта (кубик выбирает карту, поле из 32 клеток, ловушки и подъёмы) и способа ведения (сам, живой ведущий, ИИ), тренажёр с карточками, квизом и рейтингом группы, и лид-магнит с коротким тестом и записью на курс. Режим автора показывает подробные подсказки. Выглядит как мобильное приложение-игра в сапфировых и гранатовых тонах.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f2ea,#11142b);--card:light-dark(#fff,#1c2040);--ink:light-dark(#1d1f2c,#eceaf6);--mute:light-dark(#5b5e72,#a8abc4);--sap:light-dark(#2342a6,#8aa0f6);--head:light-dark(#2342a6,#1f3290);--field:light-dark(#1d3796,#070a18);--acc:light-dark(#c8243f,#ff7186);--grn:light-dark(#1f8a4c,#4fd08a);--line:light-dark(#e3dccd,#30365a);--note:light-dark(#fff2bf,#363015)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--field);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0 0 .35em;line-height:1.08;font-weight:700}
+h1{font-size:clamp(32px,8vw,42px)}h2{font-size:28px}h3{font-size:20px}
+p{margin:0 0 .8em}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+body.student .au{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--bg);display:flex;flex-direction:column}
+@media(min-width:540px){.app{margin:28px auto;min-height:calc(100vh - 56px);border-radius:28px;overflow:hidden;box-shadow:0 30px 90px #0008}}
+.top{background:var(--head);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.back{border:0;background:#ffffff26;color:#fff;width:44px;border-radius:50%;display:grid;place-items:center;flex:none}
+.logo{width:42px;height:42px;border-radius:50%;background:#ffffff22;display:grid;place-items:center;flex:none}
+.name{flex:1 1 130px;font-weight:700;line-height:1.2}
+.name small{display:block;font:400 13px/1.3 Rubik,sans-serif;opacity:.85}
+.role{display:flex;background:#00000030;border-radius:22px;padding:3px}
+.role button{border:0;background:none;color:#fff;border-radius:19px;padding:0 14px;min-height:40px;font-size:14px}
+.role button[aria-pressed=true]{background:#fff;color:#1f3290;font-weight:600}
+main{padding:20px 16px 36px;flex:1}
+</style>
+<div class="app">
+<header class="top">
+  <button id="back" class="back" data-a="go" data-v="home" aria-label="Назад" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#fff" stroke-width="1.6"><path d="M13 3 6 8v8l7 7 7-7V8zM13 3v20M6 8h14M6 16h14"/><g fill="#fff"><circle cx="13" cy="3" r="2"/><circle cx="6" cy="8" r="2"/><circle cx="20" cy="8" r="2"/><circle cx="13" cy="12" r="2"/><circle cx="6" cy="16" r="2"/><circle cx="20" cy="16" r="2"/><circle cx="13" cy="23" r="2"/></g></svg></div>
+  <div class="name">Название академии<small>Прототип<span class="au"> · здесь будет ваш логотип</span></small></div>
+  <div class="role" role="group" aria-label="Кем смотреть">
+    <button data-a="role" data-v="author" aria-pressed="true">Автор</button>
+    <button data-a="role" data-v="student" aria-pressed="false">Участник</button>
+  </div>
+</header>
+
+<style>
+.small{font-size:14px}.mute{color:var(--mute)}.center{text-align:center}
+.sub{color:var(--mute);font-size:17px}
+.note{background:var(--note);border-radius:14px;padding:12px 14px;margin:0 0 16px;font-size:15px;line-height:1.45}
+.note dl{margin:4px 0 0}.note dt{font-weight:600;margin-top:10px}.note dd{margin:0}
+.note dt.on{color:var(--acc)}
+.hint{margin:12px 0 0;font-size:14px}
+.mk{display:inline-block;font-size:13px;line-height:1.4;padding:1px 8px;border:1.5px dashed #b8930a;color:light-dark(#7a5d00,#e8c75a);border-radius:8px;vertical-align:middle;font-weight:400}
+.btn{display:block;width:100%;border:0;border-radius:14px;background:var(--acc);color:#fff;font-weight:600;padding:0 18px;margin:12px 0 0}
+.btn.ghost{background:none;border:2px solid var(--line);color:var(--ink)}
+.link{border:0;background:none;color:var(--sap);font-weight:500;padding:0;margin:-8px 0 4px}
+.card{background:var(--card);border-radius:18px;padding:16px;margin:16px 0 0}
+.mode{display:grid;gap:4px;width:100%;text-align:left;border:0;background:var(--card);border-radius:18px;padding:16px;margin:0 0 12px}
+.mode b{font-size:21px;line-height:1.15}.mode .d{color:var(--mute);font-size:15px}
+.tag{justify-self:start;font-size:13px;font-weight:600;color:#fff;background:var(--head);border-radius:10px;padding:2px 10px}
+.mode:first-of-type .tag{background:var(--acc)}
+.vic{color:var(--sap);display:block;width:56px;height:56px;margin-bottom:4px}
+.vmeta{display:block;background:var(--note);border-radius:12px;padding:10px 12px;margin-top:8px;font-size:14px;line-height:1.45}
+.vmeta b{font-size:14px}
+.tree{display:block;width:100%;max-height:50vh;margin:6px auto 4px}
+.tree.sm{max-height:32vh}
+.ln line{stroke:var(--line);stroke-width:3}
+.route{fill:none;stroke:var(--acc);stroke-width:2.5;stroke-dasharray:6 7;opacity:.55}
+.n circle{fill:var(--card);stroke:var(--sap);stroke-width:3}
+.n text{font:500 14px Rubik,sans-serif;fill:var(--ink);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.n.done circle{fill:var(--sap)}
+.n.hi circle{fill:var(--acc);stroke:var(--acc)}
+.tok{fill:none;stroke:var(--acc);stroke-width:4;transform-box:fill-box;transform-origin:center;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.14)}}
+.track{display:block;width:100%;margin:8px 0 4px}
+.track.sm{max-height:34vh}
+.tc rect{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.tc text{font:500 15px Rubik,sans-serif;fill:var(--ink);text-anchor:middle}
+.tc.sef rect{fill:var(--head);stroke:var(--head)}.tc.sef text{fill:#fff;font-weight:600}
+.tc.st rect{fill:light-dark(#fde3e8,#3a1820)}.tc.sef.st rect{fill:var(--acc);stroke:var(--acc)}
+.tc.up rect{stroke:var(--grn);stroke-width:3}.tc.dn rect{stroke:var(--acc);stroke-width:3}
+.ladder{stroke:var(--grn);stroke-width:5;stroke-linecap:round;opacity:.8}
+.trap{fill:none;stroke:var(--acc);stroke-width:4;stroke-dasharray:8 6;stroke-linecap:round;opacity:.85}
+.tokr{fill:none;stroke:var(--acc);stroke-width:4;transform-box:fill-box;transform-origin:center;animation:pulse 1.4s ease-in-out infinite}
+</style>
+<main id="main" aria-live="polite"></main>
+</div>
+<div id="toast" class="toast" role="status"></div>
+
+<style>
+.lbl{display:block;font-weight:600;margin:18px 0 6px}
+textarea,input{width:100%;border:2px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--card);font-size:16px}
+textarea{min-height:90px;resize:vertical}input{min-height:48px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{border:1.5px solid var(--line);background:var(--card);border-radius:22px;padding:0 14px;font-size:14px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.seg button{border:2px solid var(--line);background:var(--card);border-radius:14px;padding:8px 6px;line-height:1.2;display:grid;gap:2px}
+.seg small{font-size:13px;color:var(--mute)}
+.seg button[aria-pressed=true]{border-color:var(--sap);box-shadow:0 0 0 1px var(--sap)}
+.req{background:var(--card);border-radius:14px;padding:10px 14px;font-weight:500}
+.req small{display:block;color:var(--mute);font-weight:400;font-size:13px}
+.rollrow{display:flex;gap:14px;align-items:center;margin-top:12px}
+.rollrow>div:last-child{flex:1}
+.st{margin:0}
+.die{flex:none;width:70px;height:70px;border-radius:16px;background:var(--card);border:2px solid var(--line);display:grid;grid-template-columns:repeat(3,1fr);padding:10px;gap:2px}
+.die i{width:11px;height:11px;border-radius:50%;place-self:center;background:var(--ink);opacity:0}
+.die i.on{opacity:1}
+.die.spin{animation:wob .22s linear infinite}
+@keyframes wob{50%{transform:rotate(14deg)}}
+.kind{display:inline-block;font-size:13px;font-weight:600;background:var(--acc);color:#fff;border-radius:10px;padding:2px 10px;margin-bottom:8px}
+.kind.k-up{background:var(--grn)}
+.he{font-weight:500;color:var(--sap)}
+.mean{color:var(--mute);margin:-2px 0 8px}
+.q{font-size:18px;font-weight:500}
+.who{font-weight:600;margin:0 0 8px}
+.bubble{background:var(--bg);border-radius:16px 16px 16px 4px;padding:12px 14px}
+.path{padding-left:20px;margin:0}.path li{margin:6px 0}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+.stats>div{background:var(--card);border-radius:14px;padding:10px 4px}
+.stats b{display:block;font-size:26px;line-height:1.1;color:var(--sap)}
+.stats small{font-size:13px;color:var(--mute)}
+.tabs{display:flex;gap:4px;margin:16px 0 12px;border-bottom:2px solid var(--line)}
+.tabs button{flex:1;border:0;background:none;border-bottom:3px solid transparent;margin-bottom:-2px;font-weight:500}
+.tabs button[aria-pressed=true]{border-color:var(--acc);font-weight:700}
+.flash{display:grid;place-items:center;align-content:center;gap:6px;width:100%;min-height:220px;border:0;text-align:center}
+.big{font-size:44px;line-height:1.1;font-weight:700}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.prog{color:var(--mute);font-size:14px;margin:10px 0 6px}
+.opt{display:block;width:100%;text-align:left;border:2px solid var(--line);background:var(--card);border-radius:14px;padding:10px 14px;margin:0 0 8px}
+.opt.ok{border-color:#1f9d55;background:light-dark(#e3f5ea,#143322)}
+.opt.bad{border-color:var(--acc);background:light-dark(#fbe4e8,#3a1820)}
+.opt:disabled{cursor:default;color:var(--ink)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--sap);transition:width .3s}
+.lb{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.lb:last-child{border:0}.lb.me{color:var(--sap);font-weight:700}
+.tg{background:light-dark(#c9d8b6,#0e1a27);border-radius:16px;padding:14px}
+.msg{background:var(--card);border-radius:14px 14px 14px 4px;padding:10px 12px;max-width:92%}
+.msg b{color:var(--sap)}.msg p{margin:4px 0 8px}
+.tgbtn{display:block;text-align:center;padding:8px;border-radius:10px;background:var(--bg);color:var(--sap);font-weight:600;font-size:15px}
+.fn{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 3em;gap:8px;align-items:center;margin-top:8px;font-size:14px}
+.err{color:var(--acc);min-height:1em;margin:6px 0 0;font-size:14px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;transition:.25s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// 10 сфирот: координаты на Древе и образцы вопросов
+const SEF = [
+  {ru:'Кетер',  he:'כתר',   mean:'Корона',            x:160,y:40,  t:'Вопрос',  q:'Если ваш запрос исполнится, ради чего это всё? Назовите главное одним предложением.'},
+  {ru:'Хохма',  he:'חכמה',  mean:'Мудрость',          x:270,y:105, t:'Вопрос',  q:'Какая первая, ещё не обдуманная мысль о вашем запросе приходит прямо сейчас?'},
+  {ru:'Бина',   he:'בינה',  mean:'Понимание',         x:50, y:105, t:'Задание', q:'Разделите ситуацию на две части: что зависит от вас и что не зависит. Запишите по пункту в каждую.'},
+  {ru:'Хесед',  he:'חסד',   mean:'Милость',           x:270,y:215, t:'Вопрос',  q:'Где в этой ситуации вы можете проявить щедрость — к другим или к себе?'},
+  {ru:'Гвура',  he:'גבורה', mean:'Сила, строгость',   x:50, y:215, t:'Вопрос',  q:'Где вам нужно поставить границу или сказать «нет»?'},
+  {ru:'Тиферет',he:'תפארת', mean:'Красота, гармония', x:160,y:265, t:'Задание', q:'Опишите решение, в котором есть место и щедрости, и границам.'},
+  {ru:'Нецах',  he:'נצח',   mean:'Победа, вечность',  x:270,y:335, t:'Вопрос',  q:'Что поможет вам не бросить начатое? Назовите одну опору.'},
+  {ru:'Ход',    he:'הוד',   mean:'Великолепие',       x:50, y:335, t:'Задание', q:'Запишите три вещи в этой ситуации, за которые вы благодарны.'},
+  {ru:'Йесод',  he:'יסוד',  mean:'Основа',            x:160,y:390, t:'Задание', q:'Какое одно действие по запросу вы сделаете в ближайшие три дня?'},
+  {ru:'Малхут', he:'מלכות', mean:'Царство',           x:160,y:462, t:'Вопрос',  q:'Как ваш запрос выглядит в обычной жизни, прямо сегодня?'}
+];
+const PATHS = [[0,1],[0,2],[0,5],[1,2],[1,5],[1,3],[2,5],[2,4],[3,4],[3,5],[3,6],[4,5],[4,7],[5,6],[5,8],[5,7],[6,7],[6,8],[6,9],[7,8],[7,9],[8,9]];
+const ROUTE = [9,8,7,6,5,4,3,2,1,0]; // путь вверх: Малхут → Кетер
+const VIEWS = ['home','game','trainer','lead'];
+
+// Поле из 32 клеток: 10 сфирот и 22 пути (буквы)
+const LET = [['א','Алеф'],['ב','Бет'],['ג','Гимель'],['ד','Далет'],['ה','Хей'],['ו','Вав'],['ז','Заин'],['ח','Хет'],['ט','Тет'],['י','Йуд'],['כ','Каф'],['ל','Ламед'],['מ','Мем'],['נ','Нун'],['ס','Самех'],['ע','Аин'],['פ','Пей'],['צ','Цади'],['ק','Коф'],['ר','Реш'],['ש','Шин'],['ת','Тав']];
+const TRACK_SEF = [0,3,7,10,14,17,21,24,28,31];
+const CELLS = [];
+for (let k = 0, pi = 0; k < 32; k++) {
+  const j = TRACK_SEF.indexOf(k);
+  if (j >= 0) CELLS.push({sef:ROUTE[j]});
+  else { const L = LET[21 - pi]; CELLS.push({he:L[0], name:L[1], pi}); pi++; }
+}
+const SPEC = {2:{to:9}, 15:{to:22}, 19:{to:8}, 29:{to:20}}; // подъёмы и ловушки
+const PATHQ = [
+  'Что сейчас мешает вам сделать следующий шаг?',
+  'Кто мог бы поддержать вас в этом запросе?',
+  'Вспомните момент, когда у вас уже получалось похожее. Что вы тогда делали?',
+  'Чего вы боитесь в этой ситуации? Назовите одним словом.',
+  'Что вы можете отпустить, чтобы стало легче?',
+  'Какой маленький знак покажет, что вы движетесь?'
+];
+const V1Q = {
+  'Вопрос': s => s.q,
+  'Задание': s => `Сделайте в ближайшие дни одно небольшое дело в духе качества «${s.mean.toLowerCase()}», связанное с вашим запросом. Запишите, что это будет.`,
+  'Испытание': s => `Вспомните, когда качество «${s.mean.toLowerCase()}» давалось вам труднее всего. Что тогда помогло?`,
+  'Подсказка': s => `Ступень ${s.ru} подсказывает: перечитайте свой запрос и найдите в нём одно главное слово. Запишите его.`
+};
+
+const MODES = [
+  {v:'game',tag:'Основа',t:'Трансформационная игра',d:'Участник приходит с запросом, бросает кубик и проходит путь по Древу. На клетках — вопросы и задания, в конце — итог. Три варианта игры на выбор.'},
+  {v:'trainer',tag:'Для учеников',t:'Тренажёр',d:'Карточки, короткий квиз, серия дней и рейтинг группы, чтобы материал запоминался между занятиями.'},
+  {v:'lead',tag:'Для новых людей',t:'Лид-магнит',d:'Тест на минуту: человек получает свой результат и оставляет контакт, чтобы прийти на вводный урок.'}
+];
+const VARS = {
+  cards:{t:'Кубик выбирает карту',d:'Каждый ход — одна ступень вверх по Древу. Кубик решает, какая карта выпадет: вопрос, задание, испытание или подсказка.',
+    plus:'Участник проходит все 10 ступеней, длина партии всегда одинаковая.',minus:'Меньше азарта: путь известен заранее.',len:'9 ходов.',fill:'По 4 карточки на каждую ступень: вопрос, задание, испытание, подсказку. Здесь это 40 карточек.'},
+  track:{t:'32 клетки',d:'Длинное поле: 10 сфирот и 22 пути. Кубик двигает фишку на выпавшее число клеток, вопрос — там, где она остановилась.',
+    plus:'Больше случайности, у каждого участника свой путь.',minus:'Часть клеток пропускается, а карточек нужно больше.',len:'В среднем около 9 ходов.',fill:'Карточку для каждой из 32 клеток, можно по несколько на клетку.'},
+  snakes:{t:'Ловушки и подъёмы',d:'То же поле из 32 клеток, но некоторые клетки поднимают вверх, а некоторые возвращают вниз, как в «змеях и лестницах».',
+    plus:'Азарт и сюжет: откат назад тоже становится темой для разговора.',minus:'Длину партии нельзя знать заранее.',len:'Меняется от партии к партии.',fill:'Карточки клеток плюс отдельные карточки для подъёмов и ловушек. Где стоят подъёмы и ловушки, решаете вы.'}
+};
+const ICON = {
+  cards:`<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 8v40"/><g fill="currentColor"><circle cx="12" cy="8" r="4"/><circle cx="12" cy="18" r="4"/><circle cx="12" cy="28" r="4"/><circle cx="12" cy="38" r="4"/><circle cx="12" cy="48" r="4"/></g><rect x="26" y="16" width="24" height="24" rx="5"/><g fill="currentColor" stroke="none"><circle cx="32" cy="22" r="2.4"/><circle cx="44" cy="22" r="2.4"/><circle cx="32" cy="34" r="2.4"/><circle cx="44" cy="34" r="2.4"/></g></svg>`,
+  track:`<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 46h40v-12H8V22h40V10H8" stroke-dasharray="3 3"/><g fill="currentColor" stroke="none"><rect x="4" y="42" width="9" height="8" rx="2"/><rect x="43" y="30" width="9" height="8" rx="2"/><rect x="4" y="18" width="9" height="8" rx="2"/><rect x="43" y="6" width="9" height="8" rx="2"/></g><g><rect x="17" y="42" width="9" height="8" rx="2"/><rect x="30" y="42" width="9" height="8" rx="2"/><rect x="17" y="18" width="9" height="8" rx="2"/><rect x="30" y="30" width="9" height="8" rx="2"/></g></svg>`,
+  snakes:`<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="48" height="48" rx="6"/><path d="M4 20h48M4 36h48M20 4v48M36 4v48" opacity=".4"/><path d="M12 44V16" stroke-width="3.5"/><path d="M7 21l5-6 5 6" stroke-width="3"/><path d="M44 12c8 8-8 14 0 28" stroke-width="3" stroke-dasharray="4 3"/><path d="M39 36l5 6 4-7" stroke-width="3"/></svg>`
+};
+const NOTES = {
+  game:{who:'Участники ваших игр: по одному или группой, онлайн.',
+        gain:'Игру можно проводить онлайн и продавать как сессию. Вести её может живой ведущий (вы или ваши ученики) или ИИ, который опирается только на ваши материалы.',
+        fill:'Поле, правила хода, карточки с вопросами и заданиями, примеры запросов, вопросы итога.',
+        more:'Оплату перед игрой, игру группы на одном поле, личный дневник с итогами, запись на разбор.'},
+  trainer:{who:'Ваши ученики, между занятиями.',
+        gain:'Материал запоминается, ученики не выпадают из учёбы, а вы видите, кто занимается и где трудно.',
+        fill:'Карточки и вопросы по вашему курсу, разбитые по урокам.',
+        more:'Напоминания от бота по расписанию, открытие уроков по шагам, ИИ, который отвечает на вопросы только по вашим материалам.'},
+  lead:{who:'Новые люди: из постов, канала, рекламы, по ссылке от друзей.',
+        gain:'Контакты людей, которым интересна тема, и понимание, что их волнует. Результатом теста делятся с друзьями, и это бесплатная реклама.',
+        fill:'Вопросы теста, варианты результата и предложение в конце.',
+        more:'Серию сообщений от бота после теста, промокод, переход сразу к оплате курса.'}
+};
+const HOSTS = [
+  {v:'self',t:'Сам',d:'без ведущего',h:'Участник играет один, когда ему удобно. Приложение само показывает поле, кубик и карточки, а ответы складываются в личный дневник участника. Итог можно присылать вам. Подходит как недорогой продукт, домашняя практика между занятиями или пробная игра перед платной.'},
+  {v:'live',t:'Ведущий',d:'живой человек',h:'Приложение даёт поле, кубик и карточки, а ведёт игру человек: вы или ведущие, которых вы обучили. Ведущий видит ответы участника и комментирует их в чате или на созвоне. Это формат платной сессии, можно играть и группой на одном поле.'},
+  {v:'ai',t:'ИИ',d:'отвечает сразу',h:'Мы загружаем в ИИ базу знаний: ваши тексты, лекции, методички, ответы на частые вопросы и примеры того, как вы сами ведёте игру. На её основе ИИ ведёт игру вашим тоном: откликается на ответы, задаёт уточняющие вопросы, в конце подводит итог. Правила задаёте вы: о чём не говорить и когда передать человека живому ведущему. Каждый ответ ИИ стоит небольших денег, это закладывается в цену; точно посчитаем на ваших объёмах. В прототипе ответы ИИ заготовлены заранее.'}
+];
+const CHIPS = ['Менять ли работу','Отношения с близкими','Где взять силы на новое дело'];
+const GROUP = [['Анна',240],['Илья',205],['Мария',150],['Олег',95]];
+// варианты ответа по порядку: Хесед, Гвура, Тиферет, Бина
+const LEAD_Q = [
+  {q:'Что вам сейчас ближе всего?',o:['Помогать другим и делиться','Навести порядок и держать слово','Найти баланс между делами и жизнью','Разобраться, как всё устроено']},
+  {q:'Как вы обычно принимаете решения?',o:['Сердцем, думая о людях','Быстро и твёрдо','Ищу вариант, где хорошо всем','Сначала собираю всю информацию']},
+  {q:'Что сильнее всего вас утомляет?',o:['Когда отдаю больше, чем получаю','Хаос и необязательность','Конфликты и крайности','Поверхностность']},
+  {q:'Чего вы хотите от ближайшего года?',o:['Больше тепла и близости','Дисциплины и результата','Внутреннего равновесия','Глубоко понять себя']}
+];
+const OUT = [
+  {s:3,t:'Сейчас вас ведёт щедрость: вам важно отдавать, поддерживать, быть рядом. Ваша сила — тепло, к которому тянутся люди. Зона роста — не раствориться в других и помнить о себе.'},
+  {s:4,t:'Сейчас вас ведёт сила: порядок, слово, границы. Вы умеете доводить начатое до конца. Зона роста — оставить место мягкости, в том числе к себе.'},
+  {s:5,t:'Сейчас вас ведёт гармония: вы ищете решения, где хорошо всем. Это редкий дар. Зона роста — не избегать разговоров, которые всё-таки нужны.'},
+  {s:2,t:'Сейчас вас ведёт понимание: вам важно докопаться до сути. Глубина — ваша опора. Зона роста — переходить от понимания к действию.'}
+];
+const PIPS = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+
+const S = {
+  author:true, view:'home',
+  g:{phase:'pick',variant:'cards',req:'',host:'ai',pos:0,die:6,draft:'',answers:[],stops:[],card:null,jumping:false,reply:'',fin:''},
+  t:{tab:'cards',ci:0,flip:false,known:0,quiz:null,qi:0,pick:null,right:0,pts:0},
+  l:{phase:'intro',i:0,picks:[],name:'',contact:'',err:''}
+};
+let tg = null;
+
+const shuf = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const mk = t => `<span class="mk au">${t || 'образец'}</span>`;
+const hint = t => `<div class="note au hint"><b>Для автора.</b> ${t}</div>`;
+const pillar = s => s.x > 160 ? 'правая линия' : s.x < 160 ? 'левая линия' : 'средняя линия';
+const cellLabel = k => CELLS[k].sef != null ? SEF[CELLS[k].sef].ru : `${CELLS[k].name} ${CELLS[k].he}`;
+
+function note(k) {
+  const n = NOTES[k];
+  return `<aside class="note au"><b>Как это применить</b><dl>${[['Для кого',n.who],['Что это даёт вам',n.gain],['Что вы наполняете',n.fill],['Что можно добавить',n.more]].map(([a,b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></aside>`;
+}
+
+function tree(o = {}) {
+  const lines = PATHS.map(([a,b]) => `<line x1="${SEF[a].x}" y1="${SEF[a].y}" x2="${SEF[b].x}" y2="${SEF[b].y}"/>`).join('');
+  const route = o.route ? `<polyline class="route" points="${ROUTE.map(i => SEF[i].x + ',' + SEF[i].y).join(' ')}"/>` : '';
+  const nodes = SEF.map((s,i) => {
+    const c = (o.hi || []).includes(i) ? 'hi' : (o.done || []).includes(i) ? 'done' : '';
+    return `<g class="n ${c}"><circle cx="${s.x}" cy="${s.y}" r="20"/><text x="${s.x}" y="${s.y + 38}">${s.ru}</text></g>`;
+  }).join('');
+  const tok = o.cur != null ? `<circle class="tok" cx="${SEF[o.cur].x}" cy="${SEF[o.cur].y}" r="27"/>` : '';
+  return `<svg class="tree ${o.sm ? 'sm' : ''}" viewBox="0 0 320 512" role="img" aria-label="Древо жизни: десять сфирот и пути между ними"><g class="ln">${lines}</g>${route}${nodes}${tok}</svg>`;
+}
+
+function track(o = {}) {
+  const pos = k => { const r = Math.floor(k / 4), c = r % 2 ? 3 - k % 4 : k % 4; return {x:c * 112, y:(7 - r) * 46}; };
+  const cells = CELLS.map((c, k) => {
+    const p = pos(k);
+    let cls = 'tc' + (c.sef != null ? ' sef' : '') + ((o.stops || []).includes(k) ? ' st' : '');
+    if (o.spec && SPEC[k]) cls += SPEC[k].to > k ? ' up' : ' dn';
+    return `<g class="${cls}"><rect x="${p.x + 2}" y="${p.y + 2}" width="104" height="40" rx="8"/><text x="${p.x + 54}" y="${p.y + 28}">${cellLabel(k)}</text></g>`;
+  }).join('');
+  const arrows = o.spec ? Object.entries(SPEC).map(([f, s]) => {
+    const a = pos(+f), b = pos(s.to), x1 = a.x + 54, y1 = a.y + 22, x2 = b.x + 54, y2 = b.y + 22;
+    return s.to > +f
+      ? `<line class="ladder" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#mu)"/>`
+      : `<path class="trap" d="M${x1} ${y1} Q ${(x1 + x2) / 2 + 60} ${(y1 + y2) / 2} ${x2} ${y2}" marker-end="url(#md)"/>`;
+  }).join('') : '';
+  const p = o.cur != null ? pos(o.cur) : null;
+  const tok = p ? `<rect class="tokr" x="${p.x - 2}" y="${p.y - 2}" width="112" height="48" rx="11"/>` : '';
+  return `<svg class="track ${o.sm ? 'sm' : ''}" viewBox="0 0 444 368" role="img" aria-label="Поле из 32 клеток: десять сфирот и двадцать два пути">
+    <defs><marker id="mu" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f8a4c"/></marker>
+    <marker id="md" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c8243f"/></marker></defs>
+    ${cells}${arrows}${tok}</svg>`;
+}
+
+const die = (n, sp) => `<div class="die${sp ? ' spin' : ''}" role="img" aria-label="Кубик: ${n}">${[...Array(9).keys()].map(i => `<i class="${PIPS[n].includes(i) ? 'on' : ''}"></i>`).join('')}</div>`;
+
+/* ---------- Главная ---------- */
+function vHome() {
+  return `<h1>Три формы одной игры</h1>
+  <p class="sub">Прототип мини-приложения в Telegram. Выберите форму и пройдите её как участник.</p>
+  <div class="note au">Это форма, а не готовый продукт: тексты, вопросы и результаты здесь — образцы, их заменят ваши. Жёлтые блоки «Для автора» видите только вы. Переключатель «Участник» вверху их скрывает и показывает приложение так, как его увидят ваши люди.</div>
+  ${tree({route:true, hi:[9], sm:true})}
+  ${MODES.map(m => `<button class="mode" data-a="go" data-v="${m.v}"><span class="tag">${m.tag}</span><b>${m.t}</b><span class="d">${m.d}</span></button>`).join('')}
+  ${hint('Все три формы живут в одном боте и могут быть связаны: лид-магнит приводит человека на курс, тренажёр держит его в учёбе, а игра становится отдельным платным продуктом.')}`;
+}
+
+/* ---------- Трансформационная игра ---------- */
+const isEnd = () => S.g.variant === 'cards' ? S.g.pos >= 9 : S.g.pos >= 31;
+
+function vPick() {
+  return `<h2>Трансформационная игра</h2>
+    <p>Сначала выберите вариант игры: правило, по которому фишка движется по полю.</p>
+    ${hint('Вариант — это механика игры. В рабочей версии его выбираете вы, а участник может его и не видеть. Можно оставить один вариант, можно давать выбор участнику, можно смешивать: например, добавить ловушки к первому варианту.')}
+    ${Object.entries(VARS).map(([k, v]) => `<button class="mode" data-a="variant" data-v="${k}"><span class="vic">${ICON[k]}</span><b>${v.t}</b><span class="d">${v.d}</span>
+      <span class="vmeta au"><b>Плюс.</b> ${v.plus}<br><b>Минус.</b> ${v.minus}<br><b>Длина партии.</b> ${v.len}<br><b>Что вы пишете.</b> ${v.fill}</span></button>`).join('')}`;
+}
+
+function vSetup() {
+  const g = S.g, V = VARS[g.variant];
+  return `<button class="link" data-a="repick">‹ Другой вариант</button>
+    <p class="prog" style="margin-top:0">Вариант игры</p>
+    <h2>${V.t}</h2>
+    ${note('game')}
+    <label class="lbl" for="req">С чем вы пришли?</label>
+    <textarea id="req" placeholder="Например: хочу понять, менять ли работу">${esc(g.req)}</textarea>
+    <div class="chips">${CHIPS.map(c => `<button class="chip" data-a="chip" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    ${hint('Запрос — сердце трансформационной игры: с ним человек приходит и к нему возвращается в конце. Кнопки-примеры помогают тем, кто не знает, как сформулировать. Их тоже пишете вы.')}
+    <span class="lbl">Кто ведёт игру</span>
+    <div class="seg">${HOSTS.map(h => `<button data-a="host" data-v="${h.v}" aria-pressed="${g.host === h.v}"><b>${h.t}</b><small>${h.d}</small></button>`).join('')}</div>
+    <div class="note au hint"><b>Для автора: три способа вести игру</b><dl>${HOSTS.map(h => `<dt class="${h.v === g.host ? 'on' : ''}">${h.t}${h.v === g.host ? ' (выбрано)' : ''}</dt><dd>${h.h}</dd>`).join('')}</dl></div>
+    <button class="btn" data-a="begin">Начать игру</button>`;
+}
+
+function status() {
+  const g = S.g;
+  if (g.jumping) return g.card.title + '!';
+  if (g.phase === 'moving') return 'Фишка идёт…';
+  const lab = g.variant === 'cards' ? SEF[ROUTE[g.pos]].ru : cellLabel(g.pos);
+  if (g.phase === 'roll') {
+    if (g.pos === 0) return g.variant === 'cards'
+      ? 'Вы в Малхут, мире действия. Каждый ход — ступень вверх. Бросьте кубик: он решит, какая карта выпадет.'
+      : 'Вы на старте, в Малхут. Сколько выпадет на кубике, на столько клеток пойдёт фишка.';
+    return `Вы на клетке «${lab}». Бросайте дальше.`;
+  }
+  if (g.variant === 'cards') return `Выпало ${g.die}: ${g.card.kind.toLowerCase()}. Ступень ${lab}.` + (isEnd() ? ' Это вершина Древа.' : '');
+  const jump = g.card && (g.card.kind === 'Подъём' || g.card.kind === 'Ловушка');
+  return `Выпало ${g.die}.` + (jump ? ` ${g.card.kind}: теперь вы на клетке «${lab}».` : ` Клетка «${lab}».`) + (isEnd() ? ' Это вершина.' : '');
+}
+
+function vGame() {
+  const g = S.g;
+  if (g.phase === 'pick') return vPick();
+  if (g.phase === 'start') return vSetup();
+  if (g.phase === 'final') return vFinal();
+  const board = g.variant === 'cards'
+    ? tree({done:ROUTE.slice(0, g.pos), cur:ROUTE[g.pos], route:true})
+    : track({cur:g.pos, stops:g.stops, spec:g.variant === 'snakes'});
+  const rule = g.variant === 'cards'
+    ? 'Правило хода: каждый ход — ступень вверх, а кубик выбирает тип карты. Для каждой ступени вы пишете четыре карточки: вопрос, задание, испытание и подсказку.'
+    : 'Синие клетки — 10 сфирот, остальные 22 — пути: в классической схеме каждому пути соответствует буква еврейского алфавита. Что написано на клетках и сколько их, решаете вы.' + (g.variant === 'snakes' ? ' Зелёные стрелки поднимают фишку вверх, красные возвращают вниз.' : '');
+  return `<p class="prog" style="margin-top:0">Вариант: <b>${VARS[g.variant].t}</b></p>
+    <div class="req"><small>Запрос</small>${esc(g.req)}</div>
+    ${board}
+    ${hint(rule)}
+    <div class="rollrow">${die(g.die, g.phase === 'moving')}
+      <div><p class="st">${status()}</p>${g.variant === 'cards' ? '<p class="small mute" style="margin:4px 0 0">1–2 вопрос · 3–4 задание · 5 испытание · 6 подсказка</p>' : ''}${g.phase === 'roll' ? '<button class="btn" data-a="roll">Бросить кубик</button>' : ''}</div></div>
+    ${g.phase === 'roll' && g.host === 'self' && g.answers.length ? hint('В режиме «Сам» ответы просто складываются в дневник участника, без комментариев. Итог игры можно присылать вам.') : ''}
+    ${g.phase === 'card' ? vPlay() : ''}${g.phase === 'reply' ? vReply() : ''}
+    <button class="btn ghost au" data-a="tofinal">Для автора: сразу к итогу</button>`;
+}
+
+function vPlay() {
+  const c = S.g.card;
+  return `<div class="card" id="play"><span class="kind ${c.kind === 'Подъём' ? 'k-up' : ''}">${c.kind}</span> ${mk('ваша карточка')}
+    <h3>${c.title}${c.he ? ` <span class="he" dir="rtl">${c.he}</span>` : ''}</h3>
+    <p class="mean">${c.sub}</p>
+    <p class="q">${c.q}</p>
+    <textarea id="ans" placeholder="Ваш ответ">${esc(S.g.draft)}</textarea>
+    ${hint('Карточку пишете вы: текст, при желании картинку или аудио. На одной клетке может лежать несколько карточек, тогда выпадает случайная, и игру можно проходить много раз.')}
+    <button class="btn" data-a="answer">Записать ответ</button></div>`;
+}
+
+function vReply() {
+  const ai = S.g.host === 'ai';
+  return `<div class="card" id="play"><p class="who">${ai ? 'ИИ-ведущий' : 'Ведущий'}</p>
+    <div class="bubble">${S.g.reply}</div>
+    ${hint(ai
+      ? 'Как это будет работать: ИИ получает запрос участника, текст карточки, ответ участника и вашу базу знаний, и отвечает вашим тоном. В прототипе ответ заготовлен заранее, по шаблону.'
+      : 'Ведущий видит ответ у себя в чате или на экране созвона и пишет комментарий. Ждать ли его, прежде чем бросать кубик дальше, решаете вы.')}
+    <button class="btn" data-a="next">${isEnd() ? 'К итогу' : 'Дальше'}</button></div>`;
+}
+
+function vFinal() {
+  const g = S.g;
+  return `<h2>Игра пройдена</h2>
+    <div class="req"><small>Запрос</small>${esc(g.req)}</div>
+    ${g.variant === 'cards' ? tree({done:ROUTE, route:true, sm:true}) : track({stops:g.stops, spec:g.variant === 'snakes', cur:31, sm:true})}
+    <div class="card"><h3>Где вы останавливались</h3>${g.answers.length
+      ? `<ol class="path">${g.answers.map(a => `<li><b>${a.t}.</b> ${a.a ? esc(a.a) : '<span class="mute">без ответа</span>'}</li>`).join('')}</ol>`
+      : '<p class="mute" style="margin:0">Ответов пока нет: вы перешли к итогу сразу.</p>'}</div>
+    <label class="lbl" for="fin">Что теперь вы видите в своём запросе иначе?</label>
+    <textarea id="fin">${esc(g.fin)}</textarea>
+    ${hint('Итог можно сразу отправлять ведущему и хранить в личном дневнике участника, чтобы вернуться к нему через месяц. Если ведёт ИИ, он может сам собрать итог: какие темы повторялись и что человек решил сделать.')}
+    <button class="btn" data-a="toast" data-v="Заявка на разбор отправлена (демо)">Записаться на разбор с ведущим</button>
+    <button class="btn ghost" data-a="again">Сыграть ещё раз</button>
+    <button class="btn ghost" data-a="repick">Другой вариант игры</button>`;
+}
+
+function cardFor() {
+  const g = S.g;
+  if (g.variant === 'cards') {
+    const s = SEF[ROUTE[g.pos]], d = g.die;
+    const kind = d <= 2 ? 'Вопрос' : d <= 4 ? 'Задание' : d === 5 ? 'Испытание' : 'Подсказка';
+    return {kind, title:s.ru, he:s.he, sub:s.mean, q:V1Q[kind](s)};
+  }
+  const c = CELLS[g.pos];
+  if (c.sef != null) { const s = SEF[c.sef]; return {kind:s.t, title:s.ru, he:s.he, sub:s.mean, q:s.q}; }
+  return {kind:'Вопрос', title:'Путь ' + c.name, he:c.he, sub:'Один из 22 путей между сфирот', q:PATHQ[c.pi % PATHQ.length]};
+}
+
+function reply(a, c) {
+  if (S.g.host === 'live') return 'Ваш ответ ушёл ведущему. В рабочей версии он прокомментирует его здесь или в чате, и игра пойдёт дальше.';
+  const q = a ? `«${esc(a.length > 90 ? a.slice(0, 90) + '…' : a)}»` : 'пока без слов';
+  const T = [
+    `Вы написали: ${q}. На этой клетке, «${c.title}», спросите себя: что в этом ответе самое важное для вашего запроса?`,
+    `Спасибо за честный ответ: ${q}. Что из этого вы готовы сделать уже на этой неделе, хотя бы маленький шаг?`,
+    `Заметьте, что вы чувствовали, пока писали: ${q}. Возьмите это чувство с собой дальше.`
+  ];
+  return T[(S.g.answers.length - 1) % 3];
+}
+
+const scrollPlay = () => document.getElementById('play')?.scrollIntoView({behavior:'smooth', block:'start'});
+
+function roll() {
+  const g = S.g;
+  if (g.phase !== 'roll') return;
+  const n = 1 + Math.floor(Math.random() * 6);
+  g.phase = 'moving';
+  try { tg?.HapticFeedback?.impactOccurred('medium'); } catch (e) {}
+  render();
+  let k = 0;
+  const spin = setInterval(() => {
+    g.die = 1 + Math.floor(Math.random() * 6);
+    const d = document.querySelector('.die');
+    if (d) d.outerHTML = die(g.die, true);
+    if (++k > 7) {
+      clearInterval(spin);
+      g.die = n;
+      step(g.variant === 'cards' ? Math.min(9, g.pos + 1) : Math.min(31, g.pos + n));
+    }
+  }, 70);
+}
+
+function step(target) {
+  const g = S.g;
+  if (g.pos < target) { g.pos++; render(); setTimeout(() => step(target), g.variant === 'cards' ? 320 : 240); return; }
+  if (g.variant !== 'cards') g.stops.push(target);
+  const sp = g.variant === 'snakes' && SPEC[target];
+  if (sp) {
+    const up = sp.to > target;
+    g.card = {kind:up ? 'Подъём' : 'Ловушка', title:up ? 'Подъём' : 'Ловушка', he:'',
+      sub:up ? `Фишка поднимается на ${sp.to - target} клеток вверх` : `Фишка возвращается на ${target - sp.to} клеток вниз`,
+      q:up ? 'Что в последнее время помогло вам сделать рывок вперёд?' : 'Что в вашей жизни тянет вас назад? Назовите это прямо.'};
+    g.jumping = true; render();
+    setTimeout(() => { g.pos = sp.to; g.stops.push(sp.to); g.jumping = false; g.phase = 'card'; render(); scrollPlay(); }, 900);
+    return;
+  }
+  g.card = cardFor();
+  g.phase = 'card';
+  render(); scrollPlay();
+}
+
+/* ---------- Тренажёр ---------- */
+function mkQuiz() {
+  const idx = shuf([...SEF.keys()]);
+  return idx.slice(0, 5).map((i, n) => ({i, k:n % 2, o:shuf([i, ...shuf(idx.filter(x => x !== i)).slice(0, 3)])}));
+}
+
+function vTrainer() {
+  const t = S.t, me = 150 + t.pts, rank = GROUP.filter(r => r[1] > me).length + 1;
+  return `<h2>Тренажёр</h2>${note('trainer')}
+    <div class="stats"><div><b>4</b><small>дня подряд</small></div><div><b>${me}</b><small>очков</small></div><div><b>${rank}</b><small>место в группе</small></div></div>
+    <p class="prog au">${mk('серия и очки — пример')}</p>
+    <div class="tabs">${[['cards','Карточки'],['quiz','Квиз'],['group','Группа']].map(([v,l]) => `<button data-a="tab" data-v="${v}" aria-pressed="${t.tab === v}">${l}</button>`).join('')}</div>
+    ${t.tab === 'cards' ? vCards() : t.tab === 'quiz' ? vQuiz() : vGroup(me)}
+    <span class="lbl">Так бот напоминает о занятиях</span>
+    <div class="tg"><div class="msg"><b>Название академии</b><p>Добрый вечер! Сегодня 5 минут практики: 3 карточки и один вопрос. Серия — 4 дня, не прерывайте её.</p><span class="tgbtn">Открыть тренажёр</span></div></div>
+    ${hint('Время и текст напоминаний настраиваются. Можно писать только тем, кто пропустил день, а тем, кто давно не заходил, — отдельным мягким сообщением.')}`;
+}
+
+function vCards() {
+  const t = S.t;
+  if (t.ci >= SEF.length) return `<div class="card center"><h3>Колода пройдена</h3><p>Помню ${t.known} из ${SEF.length}. Завтра бот предложит повторить те карточки, что ещё учатся.</p><button class="btn" data-a="redeck">Начать заново</button></div>`;
+  const s = SEF[t.ci];
+  return `<p class="prog">Карточка ${t.ci + 1} из ${SEF.length} ${mk('ваши карточки')}</p>
+    <button class="flash card" data-a="flip" aria-label="Перевернуть карточку">${t.flip
+      ? `<span class="big">${s.mean}</span><span class="mute">${s.ru}, ${pillar(s)}</span>`
+      : `<span class="he big" dir="rtl">${s.he}</span><b>${s.ru}</b><span class="mute small">Нажмите, чтобы увидеть значение</span>`}</button>
+    <div class="two"><button class="btn ghost" data-a="know" data-v="0">Ещё учу</button><button class="btn" data-a="know" data-v="1">Помню</button></div>
+    ${hint('Карточки бывают с картинкой, аудио или видео. Колода делится по урокам. Те карточки, что человек отметил «Ещё учу», бот предложит повторить чаще.')}`;
+}
+
+function vQuiz() {
+  const t = S.t;
+  if (!t.quiz) t.quiz = mkQuiz();
+  if (t.qi >= t.quiz.length) return `<div class="card center"><h3>${t.right} из ${t.quiz.length}</h3><p>+${t.right * 10} очков, серия продолжается.</p><button class="btn" data-a="requiz">Пройти ещё раз</button></div>`;
+  const q = t.quiz[t.qi], s = SEF[q.i];
+  const text = q.k ? `Какая сфира означает «${s.mean}»?` : `Что означает «${s.ru}»?`;
+  return `<div class="bar"><i style="width:${t.qi / t.quiz.length * 100}%"></i></div>
+    <p class="prog">Вопрос ${t.qi + 1} из ${t.quiz.length} ${mk('ваши вопросы')}</p>
+    <h3>${text}</h3>
+    ${q.o.map(i => {
+      let c = '';
+      if (t.pick != null) { if (i === q.i) c = 'ok'; else if (i === t.pick) c = 'bad'; }
+      return `<button class="opt ${c}" data-a="pick" data-v="${i}" ${t.pick != null ? 'disabled' : ''}>${q.k ? SEF[i].ru : SEF[i].mean}</button>`;
+    }).join('')}
+    ${t.pick != null ? `<p>${t.pick === q.i ? 'Верно!' : 'Не совсем. Правильный ответ отмечен зелёным.'}</p><button class="btn" data-a="qnext">Дальше</button>` : ''}
+    ${hint('Вопросы пишете вы, или ИИ предлагает их по вашим урокам, а вы утверждаете. Вы видите, на каких вопросах ученики ошибаются чаще всего.')}`;
+}
+
+function vGroup(me) {
+  const rows = [...GROUP, ['Вы', me]].sort((a, b) => b[1] - a[1]);
+  return `<div class="card" style="margin-top:0">${rows.map((r, i) => `<div class="lb ${r[0] === 'Вы' ? 'me' : ''}"><span>${i + 1}. ${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>
+    <p class="small mute" style="margin-top:8px">Пример группы. Очки идут за карточки и квизы.</p>
+    ${hint('Рейтинг подстёгивает, но его можно выключить, если соревнование в вашей школе неуместно. Тогда остаются личная серия и очки.')}`;
+}
+
+/* ---------- Лид-магнит ---------- */
+function result() { const c = [0,0,0,0]; S.l.picks.forEach(p => c[p]++); return c.indexOf(Math.max(...c)); }
+
+function funnel() {
+  return `<div class="note au" style="margin-top:20px"><b>Что видите вы как автор</b><p class="small" style="margin:4px 0 0">Пример статистики теста за неделю:</p>
+    ${[['Открыли тест',100],['Дошли до результата',64],['Оставили контакт',18]].map(([a,b]) => `<div class="fn"><span>${a}</span><div class="bar"><i style="width:${b}%"></i></div><b>${b}%</b></div>`).join('')}</div>`;
+}
+
+function vLead() {
+  const l = S.l;
+  if (l.phase === 'intro') return `${note('lead')}
+    ${tree({hi:[3,4,5,2], sm:true})}
+    <h2>Какая сфира ведёт вас сейчас?</h2>
+    <p>4 вопроса, около минуты. В конце — ваш результат и короткое объяснение.</p>
+    <button class="btn" data-a="lstart">Пройти тест</button>
+    ${hint('Ссылку на тест вы ставите в постах, в канале, в рекламе, даёте ученикам, чтобы они поделились с друзьями. Человек открывает её прямо в Telegram, без регистрации.')}
+    ${funnel()}`;
+  if (l.phase === 'q') {
+    const q = LEAD_Q[l.i];
+    return `<div class="bar"><i style="width:${l.i / LEAD_Q.length * 100}%"></i></div>
+      <p class="prog">Вопрос ${l.i + 1} из ${LEAD_Q.length} ${mk('ваши вопросы')}</p>
+      <h2>${q.q}</h2>${q.o.map((o, i) => `<button class="opt" data-a="lpick" data-v="${i}">${o}</button>`).join('')}
+      ${hint('Вопросы и варианты ответа пишете вы. Каждый вариант засчитывается в пользу одного из результатов. Сколько будет вопросов и результатов, тоже решаете вы.')}`;
+  }
+  const r = OUT[result()], s = SEF[r.s];
+  const form = l.phase === 'sent'
+    ? `<div class="card" id="play"><h3>Готово, ${esc(l.name)}!</h3><p>Мы напишем вам в ближайшее время.</p><p class="small mute">Демо: данные никуда не отправлены.</p></div>
+       ${hint('В рабочей версии заявка сразу приходит вам в Telegram: имя, контакт и результат теста. Бот может сам написать человеку и прислать вводный урок.')}`
+    : `<div class="card" id="play"><h3>Полный разбор и вводный урок бесплатно</h3>${mk('ваше предложение')}
+       <label class="lbl" for="lname">Имя</label><input id="lname" value="${esc(l.name)}" autocomplete="given-name">
+       <label class="lbl" for="lcon">Telegram или телефон</label><input id="lcon" value="${esc(l.contact)}">
+       <p class="err">${esc(l.err)}</p>
+       <button class="btn" data-a="send">Записаться</button>
+       <p class="small mute" style="margin:8px 0 0">Демо: данные никуда не отправляются.</p></div>`;
+  return `<p class="prog">Ваш результат ${mk('ваши тексты результатов')}</p>
+    ${tree({hi:[r.s], sm:true})}
+    <h2>${s.ru} <span class="he" dir="rtl">${s.he}</span></h2>
+    <p class="mean">${s.mean}</p>
+    <p>${r.t}</p>
+    ${hint('У каждого результата свой текст и, если хотите, своё предложение в конце: например, разным людям — разные курсы.')}
+    <button class="btn ghost" data-a="share">Поделиться результатом</button>
+    ${form}
+    <button class="btn ghost" data-a="lagain">Пройти тест заново</button>`;
+}
+
+/* ---------- Механика ---------- */
+let tt;
+function toast(m) { const e = $('#toast'); e.textContent = m; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 2400); }
+
+function render() {
+  document.body.classList.toggle('student', !S.author);
+  document.querySelectorAll('.role button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === 'author') === S.author)));
+  $('#back').hidden = S.view === 'home';
+  $('#main').innerHTML = ({home:vHome, game:vGame, trainer:vTrainer, lead:vLead})[S.view]();
+  if (tg) { try { S.view === 'home' ? tg.BackButton.hide() : tg.BackButton.show(); } catch (e) {} }
+}
+
+function route() { const h = location.hash.slice(1); S.view = VIEWS.includes(h) ? h : 'home'; }
+
+function act(a, v) {
+  const g = S.g, t = S.t, l = S.l;
+  if (g.phase === 'moving' && ['roll','tofinal','variant','repick','again'].includes(a)) return;
+  switch (a) {
+    case 'go': { const h = v === 'home' ? '' : v; if (location.hash.slice(1) !== h) location.hash = h; else { S.view = v; render(); } return; }
+    case 'role': S.author = v === 'author'; break;
+    case 'variant': g.variant = v; g.phase = 'start'; break;
+    case 'repick': g.phase = 'pick'; break;
+    case 'chip': g.req = v; break;
+    case 'host': g.host = v; break;
+    case 'begin': if (!g.req.trim()) g.req = CHIPS[0]; Object.assign(g, {phase:'roll', pos:0, die:6, answers:[], stops:[], card:null, jumping:false, draft:'', reply:'', fin:''}); break;
+    case 'roll': roll(); return;
+    case 'answer': {
+      const ans = g.draft.trim();
+      g.answers.push({t:g.card.title, a:ans}); g.draft = '';
+      if (g.host === 'self') g.phase = isEnd() ? 'final' : 'roll';
+      else { g.reply = reply(ans, g.card); g.phase = 'reply'; }
+      break;
+    }
+    case 'next': g.phase = isEnd() ? 'final' : 'roll'; break;
+    case 'tofinal': g.phase = 'final'; break;
+    case 'again': g.phase = 'start'; break;
+    case 'tab': t.tab = v; break;
+    case 'flip': t.flip = !t.flip; break;
+    case 'know': if (v === '1') { t.known++; t.pts += 5; } t.ci++; t.flip = false; break;
+    case 'redeck': Object.assign(t, {ci:0, known:0, flip:false}); break;
+    case 'pick': t.pick = +v; if (t.pick === t.quiz[t.qi].i) t.right++; break;
+    case 'qnext': t.qi++; t.pick = null; if (t.qi >= t.quiz.length) t.pts += t.right * 10; break;
+    case 'requiz': Object.assign(t, {quiz:mkQuiz(), qi:0, pick:null, right:0}); break;
+    case 'lstart': Object.assign(l, {phase:'q', i:0, picks:[]}); break;
+    case 'lpick': l.picks.push(+v); l.i++; if (l.i >= LEAD_Q.length) l.phase = 'result'; break;
+    case 'send': if (!l.name.trim() || !l.contact.trim()) { l.err = 'Заполните оба поля'; break; } l.err = ''; l.phase = 'sent'; break;
+    case 'share': {
+      const txt = `Мой результат в тесте «Какая сфира ведёт вас сейчас?» — ${SEF[OUT[result()].s].ru}. Пройдите и вы!`;
+      try { navigator.clipboard.writeText(txt).catch(() => {}); } catch (e) {}
+      toast('Текст с результатом скопирован (демо)'); return;
+    }
+    case 'lagain': Object.assign(l, {phase:'intro', i:0, picks:[], err:''}); break;
+    case 'toast': toast(v); return;
+  }
+  render();
+  if (['variant','repick','begin','again','tofinal','lstart','lpick','lagain'].includes(a) || (a === 'next' && g.phase === 'final') || (a === 'answer' && g.phase === 'final')) scrollTo(0, 0);
+  else if (['answer','send'].includes(a)) document.getElementById('play')?.scrollIntoView({block:'nearest'});
+}
+
+addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act(b.dataset.a, b.dataset.v); });
+addEventListener('input', e => {
+  const el = e.target, v = el.value;
+  ({req:() => S.g.req = v, ans:() => S.g.draft = v, fin:() => S.g.fin = v, lname:() => S.l.name = v, lcon:() => S.l.contact = v})[el.id]?.();
+  if (S.l.err && (el.id === 'lname' || el.id === 'lcon')) { S.l.err = ''; const e2 = $('.err'); if (e2) e2.textContent = ''; }
+});
+addEventListener('hashchange', () => { route(); render(); scrollTo(0, 0); });
+
+// Внутри Telegram подключаем его API: кнопка «Назад», вибрация, цвет шапки
+if (/tgWebApp/.test(location.hash + location.search)) {
+  const sc = document.createElement('script');
+  sc.src = 'https://telegram.org/js/telegram-web-app.js';
+  sc.onload = () => {
+    tg = window.Telegram?.WebApp; if (!tg) return;
+    try { tg.ready(); tg.expand(); tg.setHeaderColor('#2342a6'); tg.BackButton.onClick(() => act('go', 'home')); } catch (e) {}
+    render();
+  };
+  document.head.appendChild(sc);
+}
+
+const hot = window.claude?.hot;
+hot?.snapshot(() => ({v:2, author:S.author, g:S.g, t:S.t, l:S.l}));
+function start(d) {
+  if (d && d.v === 2) {
+    S.author = d.author; Object.assign(S.g, d.g); Object.assign(S.t, d.t); Object.assign(S.l, d.l);
+    if (S.g.phase === 'moving') { S.g.phase = 'roll'; S.g.jumping = false; }
+  }
+  route(); render();
+}
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>
