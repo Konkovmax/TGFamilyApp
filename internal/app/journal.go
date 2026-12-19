@@ -61,23 +61,60 @@ func (a *App) AddEntry(u state.Member, r EntryReq) error {
 	return err
 }
 
-// DeleteEntry удаляет запись: свою — любой взрослый, чужую — администратор.
-func (a *App) DeleteEntry(u state.Member, id int64) error {
+// Записи журнала не удаляются, а старый текст не меняется: можно только дописать и поменять теги.
+
+// AppendEntry дописывает к записи текст — с именем и временем того, кто дописал.
+func (a *App) AppendEntry(u state.Member, id int64, text string) error {
 	if u.Kid {
 		return state.ErrForbidden
 	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("%w: напиши, что дописать", state.ErrEmpty)
+	}
+	if utf8.RuneCountInString(text) > 500 {
+		text = string([]rune(text)[:500])
+	}
 	_, err := a.store.Update(func(st *state.State) error {
-		for i, e := range st.Journal {
-			if e.ID != id {
-				continue
-			}
-			if e.By != u.ID && !u.Admin {
-				return state.ErrForbidden
-			}
-			st.Journal = append(st.Journal[:i], st.Journal[i+1:]...)
-			return nil
+		e := st.Entry(id)
+		if e == nil {
+			return state.ErrNotFound
 		}
-		return state.ErrNotFound
+		e.Notes = append(e.Notes, state.EntryNote{Text: text, At: a.now().UTC(), By: u.ID, ByName: u.Name})
+		return nil
+	})
+	return err
+}
+
+// SetEntryTags меняет теги записи (добавить, убрать).
+func (a *App) SetEntryTags(u state.Member, id int64, tags []string) error {
+	if u.Kid {
+		return state.ErrForbidden
+	}
+	clean := []string{}
+	for _, t := range tags {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(clean, t) {
+			clean = append(clean, t)
+		}
+	}
+	_, err := a.store.Update(func(st *state.State) error {
+		e := st.Entry(id)
+		if e == nil {
+			return state.ErrNotFound
+		}
+		for _, t := range clean {
+			if !st.HasCategory(state.ListJournal, t) {
+				return fmt.Errorf("%w: нет тега «%s»", state.ErrInvalid, t)
+			}
+		}
+		if len(clean) == 0 && e.Text == "" && len(e.Notes) == 0 {
+			return fmt.Errorf("%w: в записи нет текста — оставь хотя бы один тег или сначала допиши", state.ErrInvalid)
+		}
+		e.Tags = clean
+		if len(clean) == 0 {
+			e.Tags = nil
+		}
+		return nil
 	})
 	return err
 }

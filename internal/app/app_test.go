@@ -563,9 +563,8 @@ func TestJournal(t *testing.T) {
 	if j := a.store.Snapshot().Journal; strings.Join(j[len(j)-1].Tags, ",") != "Старое" {
 		t.Fatalf("тема от старой страницы: %+v", j[len(j)-1])
 	}
-	if err := a.DeleteEntry(admin, e.ID); err != nil || len(a.store.Snapshot().Journal) != 2 {
-		t.Fatalf("удаление: %v", err)
-	}
+	_ = e
+
 }
 
 func TestJournalTopicMigration(t *testing.T) {
@@ -649,5 +648,70 @@ func TestBackup(t *testing.T) {
 	a.autoBackup(ctx)
 	if n := len(ft.sent("sendDocument")); n != 2 {
 		t.Fatalf("через две недели — новая копия: %d", n)
+	}
+}
+
+func TestJournalAppendAndTags(t *testing.T) {
+	a, _, now := setup(t)
+	ctx := context.Background()
+	kid := approveKid(t, a, ctx)
+	admin := *a.Member(adminID)
+	a.RequestAccess(ctx, auth.User{ID: wifeID, FirstName: "Анна"}, true)
+	a.Decide(ctx, adminID, wifeID, true, false)
+	wife := *a.Member(wifeID)
+	for _, tag := range []string{"Обещания", "Папа"} {
+		a.Category(admin, CategoryReq{List: state.ListJournal, Op: "add", Name: tag})
+	}
+	a.AddEntry(admin, EntryReq{Text: "не выполнил обещание", Tags: []string{"Обещания"}})
+	a.AddEntry(admin, EntryReq{Tags: []string{"Папа"}}) // только факт, без текста
+	j := a.store.Snapshot().Journal
+	id, factID := j[0].ID, j[1].ID
+
+	// Дописать может любой взрослый; старый текст не меняется.
+	*now = now.Add(time.Hour)
+	if err := a.AppendEntry(wife, id, "  обещал в субботу  "); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.AppendEntry(admin, id, ""); err == nil {
+		t.Fatal("пустая дописка принята")
+	}
+	if err := a.AppendEntry(kid, id, "x"); err == nil {
+		t.Fatal("ребёнок дописал в журнал")
+	}
+	e := *a.store.Snapshot().Entry(id)
+	if e.Text != "не выполнил обещание" || len(e.Notes) != 1 || e.Notes[0].Text != "обещал в субботу" ||
+		e.Notes[0].By != wifeID || e.Notes[0].ByName != "Анна" || !e.Notes[0].At.Equal(now.UTC()) {
+		t.Fatalf("дописка: %+v", e)
+	}
+
+	// Теги: добавить, убрать; несуществующий нельзя; ребёнку нельзя.
+	if err := a.SetEntryTags(wife, id, []string{"Обещания", "Папа", "Папа"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(a.store.Snapshot().Entry(id).Tags, ","); got != "Обещания,Папа" {
+		t.Fatalf("теги: %s", got)
+	}
+	if err := a.SetEntryTags(admin, id, []string{"Нет такого"}); err == nil {
+		t.Fatal("несуществующий тег принят")
+	}
+	if err := a.SetEntryTags(kid, id, nil); err == nil {
+		t.Fatal("ребёнок поменял теги")
+	}
+	if err := a.SetEntryTags(admin, id, nil); err != nil || a.store.Snapshot().Entry(id).Tags != nil {
+		t.Fatalf("убрать все теги у записи с текстом: %v", err)
+	}
+	// У записи без текста нельзя убрать последний тег, пока не дописали.
+	if err := a.SetEntryTags(admin, factID, nil); err == nil {
+		t.Fatal("запись без текста осталась без тегов")
+	}
+	a.AppendEntry(admin, factID, "в кино не сходили")
+	if err := a.SetEntryTags(admin, factID, nil); err != nil {
+		t.Fatalf("после дописки теги можно убрать: %v", err)
+	}
+	if err := a.AppendEntry(admin, 999999, "x"); err == nil {
+		t.Fatal("дописка к несуществующей записи")
+	}
+	if n := len(a.store.Snapshot().Journal); n != 2 {
+		t.Fatalf("записи не должны пропадать: %d", n)
 	}
 }

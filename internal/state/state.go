@@ -92,13 +92,14 @@ type Item struct {
 
 // Entry — запись в журнале: что случилось и когда. Тема необязательна.
 type Entry struct {
-	ID     int64     `json:"id"`
-	Topic  string    `json:"topic,omitempty"` // устарело: была одна тема, теперь — Tags
-	Tags   []string  `json:"tags,omitempty"`  // теги записи (их список — Categories[ListJournal])
-	Text   string    `json:"text,omitempty"`
-	At     time.Time `json:"at"`
-	By     int64     `json:"by"`
-	ByName string    `json:"by_name"`
+	ID     int64       `json:"id"`
+	Topic  string      `json:"topic,omitempty"` // устарело: была одна тема, теперь — Tags
+	Tags   []string    `json:"tags,omitempty"`  // теги записи (их список — Categories[ListJournal])
+	Notes  []EntryNote `json:"notes,omitempty"` // дописки: старый текст не меняется, только дописывается
+	Text   string      `json:"text,omitempty"`
+	At     time.Time   `json:"at"`
+	By     int64       `json:"by"`
+	ByName string      `json:"by_name"`
 }
 
 // Completion — кто и когда выполнил детское дело (для статистики баллов).
@@ -169,6 +170,24 @@ type State struct {
 	TrCache     map[string]string    `json:"tr_cache"`           // кеш переводов
 	BotChats    map[string]bool      `json:"bot_chats"`          // кто нажал Start у бота (ключ — ID строкой)
 	BackupAt    time.Time            `json:"backup_at,omitzero"` // когда бот последний раз сам присылал резервную копию
+}
+
+// EntryNote — дописка к записи журнала: кто и когда.
+type EntryNote struct {
+	Text   string    `json:"text"`
+	At     time.Time `json:"at"`
+	By     int64     `json:"by"`
+	ByName string    `json:"by_name"`
+}
+
+// Entry — запись журнала по ID (для изменения внутри Update).
+func (s *State) Entry(id int64) *Entry {
+	for i := range s.Journal {
+		if s.Journal[i].ID == id {
+			return &s.Journal[i]
+		}
+	}
+	return nil
 }
 
 // HasTag — есть ли у записи тег.

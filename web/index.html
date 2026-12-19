@@ -262,7 +262,11 @@
   .jrow + .jrow::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep); }
   .jrow .tm { flex: none; width: 44px; color: var(--hint); font-variant-numeric: tabular-nums; padding-top: 1px; }
   .jrow .t { flex: 1; min-width: 0; word-break: break-word; }
-  .jrow .del { height: 28px; }
+  .jrow { cursor: pointer; }
+  .jrow .go { flex: none; align-self: center; color: var(--hint); font-size: 20px; padding: 0 10px 0 2px; }
+  .jnote { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--sep); font-size: 14.5px; }
+  .jnote .w { color: var(--hint); font-size: 12px; }
+  .field textarea { width: 100%; border: 0; outline: none; background: transparent; padding: 4px 0; font: inherit; color: inherit; resize: vertical; }
   .calm { margin: 0 0 8px; padding: 10px 14px; border-radius: 12px; background: var(--accent-bg); color: var(--btn); font-size: 14.5px; font-weight: 600; }
   .jtags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
   .tchip { border: 1.5px solid var(--c); background: transparent; color: var(--c); border-radius: 14px; padding: 4px 11px; font-size: 13.5px; cursor: pointer; transition: background 0.15s, color 0.15s; }
@@ -936,11 +940,9 @@
         lastDay = dk; open = true;
       }
       const badges = tagsOf(e).map((t) => { const ts = catStyle('journal', t); return '<span class="tbadge" style="background:' + rgba(ts.color, 0.16) + ';color:' + ts.color + '">' + esc(t) + '</span>'; }).join('');
-      const canDel = e.by === V.me.id || V.me.admin;
-      html += '<div class="jrow' + (isNew('j' + e.id) ? ' appear' : '') + '"><span class="tm">' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '</span><div class="t">' +
-        (e.text ? esc(e.text) : '<span class="small">без текста</span>') +
-        '<div class="meta">' + badges + esc(e.by_name || '') + '</div></div>' +
-        (canDel ? '<button class="del" type="button" data-act="delEntry" data-id="' + e.id + '" aria-label="Удалить">×</button>' : '') + '</div>';
+      html += '<div class="jrow' + (isNew('j' + e.id) ? ' appear' : '') + '" data-act="entry" data-id="' + e.id + '"><span class="tm">' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '</span><div class="t">' +
+        (e.text ? esc(e.text) : '<span class="small">без текста</span>') + notesHTML(e) +
+        '<div class="meta">' + badges + esc(e.by_name || '') + '</div></div><span class="go">›</span></div>';
     });
     if (open) html += '</div>';
     if (list.length > 300) html += '<p class="hint">Показаны последние 300 записей.</p>';
@@ -1267,8 +1269,8 @@
           change(() => { it.priority = p; }, () => api('PATCH', '/api/items/' + id, { priority: p }));
           return;
         }
-        case 'delEntry':
-          confirmBox('Удалить запись из журнала?', (ok) => ok && change(() => { V.journal = V.journal.filter((x) => x.id !== id); }, () => api('DELETE', '/api/journal/' + id)));
+        case 'entry':
+          entrySheet(id);
           return;
         case 'delCard':
           change(() => { V.cards = V.cards.filter((c) => c.id !== id); }, () => api('DELETE', '/api/cards/' + id));
@@ -1341,6 +1343,55 @@
     html += row('words', '🔤', 'Слова', 'повторение английских слов', due ? due + ' повторить' : '') + '</div>' +
       '<div class="card" style="margin-top:10px">' + row('settings', '⚙️', 'Настройки', 'семья, категории, быстрый доступ', '') + '</div>';
     openSheet('Ещё', html);
+  }
+
+  // ---------- Журнал: дописки и теги старых записей ----------
+  // Записи не удаляются, старый текст не меняется: можно только дописать и поменять теги.
+  function notesHTML(e) {
+    const d0 = ymd(new Date(e.at));
+    return (e.notes || []).map((n) => {
+      const d = new Date(n.at);
+      const when = (ymd(d) === d0 ? '' : shortDate(n.at) + ' ') + pad(d.getHours()) + ':' + pad(d.getMinutes());
+      return '<div class="jnote"><span class="w">+ ' + when + ' · ' + esc(n.by_name || '') + '</span><br>' + esc(n.text) + '</div>';
+    }).join('');
+  }
+  function entrySheet(id, draft) {
+    const e = (V.journal || []).find((x) => x.id === id);
+    if (!e) { closeSheet(); return; }
+    const d = new Date(e.at);
+    const tags = V.categories.journal || [];
+    const mine = tagsOf(e);
+    let html = '<div class="card"><div class="field"><div class="small">' + esc(dayLabel(d)) + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '') + ', ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' · ' + esc(e.by_name || '') + '</div>' +
+      '<div style="margin-top:4px">' + (e.text ? esc(e.text) : '<span class="small">без текста</span>') + '</div>' + notesHTML(e) + '</div></div>';
+    html += '<div class="sec"><h2>Теги</h2></div><div class="card">' + (tags.length
+      ? '<div class="jtags" id="eTags" style="padding-top:12px">' + tags.map((t) => '<button type="button" class="tchip' + (mine.indexOf(t) >= 0 ? ' on' : '') + '" data-etag="' + esc(t) + '" style="--c:' + catStyle('journal', t).color + '">' + esc(t) + '</button>').join('') + '</div>'
+      : '<div class="field small">Тегов пока нет — их можно завести в «Теги» над новой записью.</div>') + '</div>';
+    html += '<div class="sec"><h2>Дописать</h2></div><div class="card"><div class="field"><textarea id="eNote" rows="3" maxlength="500" placeholder="что добавить — старый текст останется как есть"></textarea></div></div>' +
+      '<button class="bigbtn" id="eAppend" type="button">Дописать</button>' +
+      '<p class="hint">Записи не удаляются, а написанное не меняется: можно только дописать и поменять теги.</p>';
+    openSheet('Запись', html);
+    if (draft) $('#eNote').value = draft;
+    const box = $('#eTags');
+    if (box) box.onclick = (ev) => {
+      const b = ev.target.closest('[data-etag]');
+      if (!b) return;
+      const t = b.dataset.etag;
+      const on = mine.indexOf(t) < 0;
+      const next = tags.filter((x) => (x === t ? on : mine.indexOf(x) >= 0)); // в порядке списка тегов
+      const keep = $('#eNote').value;
+      haptic('select');
+      change(() => { e.tags = next.length ? next : null; }, () => api('PUT', '/api/journal/' + id + '/tags', { tags: next }))
+        .then(() => { if (!$('#sheetBg').hidden) entrySheet(id, keep); });
+    };
+    $('#eAppend').onclick = () => {
+      const text = $('#eNote').value.trim();
+      if (!text) { toast('Напиши, что дописать'); return; }
+      haptic('impact', 'light');
+      change(() => { e.notes = (e.notes || []).concat([{ text: text, at: new Date().toISOString(), by: V.me.id, by_name: V.me.name }]); },
+        () => api('POST', '/api/journal/' + id + '/append', { text: text }))
+        .then(() => { if (!$('#sheetBg').hidden) entrySheet(id); });
+    };
   }
 
   // ---------- Журнал: новая запись ----------

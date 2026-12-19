@@ -52,7 +52,8 @@ func (s *Server) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/journal", s.user(true, s.addEntry))
 	mux.HandleFunc("POST /api/me/collapse", s.user(true, s.collapse))
 	mux.HandleFunc("POST /api/admin/backup", s.user(true, s.backup))
-	mux.HandleFunc("DELETE /api/journal/{id}", s.user(true, s.deleteEntry))
+	mux.HandleFunc("POST /api/journal/{id}/append", s.user(true, s.appendEntry))
+	mux.HandleFunc("PUT /api/journal/{id}/tags", s.user(true, s.entryTags))
 
 	// Только администраторам.
 	mux.HandleFunc("POST /api/members/{id}", s.user(true, s.setMember))
@@ -273,9 +274,21 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request, u ctxUser) {
 	}
 }
 
-func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request, u ctxUser) {
-	if id, ok := pathID(w, r); ok {
-		s.done(w, u, s.App.DeleteEntry(u.member, id))
+func (s *Server) appendEntry(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body struct {
+		Text string `json:"text"`
+	}
+	if id, ok := pathID(w, r); ok && readJSON(w, r, &body) {
+		s.done(w, u, s.App.AppendEntry(u.member, id, body.Text))
+	}
+}
+
+func (s *Server) entryTags(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body struct {
+		Tags []string `json:"tags"`
+	}
+	if id, ok := pathID(w, r); ok && readJSON(w, r, &body) {
+		s.done(w, u, s.App.SetEntryTags(u.member, id, body.Tags))
 	}
 }
 
