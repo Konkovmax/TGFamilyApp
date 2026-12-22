@@ -112,6 +112,7 @@ func (a *App) Run(ctx context.Context) {
 		case <-tick.C:
 			a.flushNotifications(ctx)
 			a.checkReminders(ctx)
+			a.checkTodoNotices(ctx)
 		case <-trTick.C:
 			a.retryTranslations(ctx)
 		case <-backupTick.C:
@@ -614,6 +615,13 @@ func (a *App) UpdateItem(ctx context.Context, u state.Member, id int64, p ItemPa
 			it.Order = *p.Order
 		}
 		if p.Done != nil {
+			if it.List == state.ListTodo && it.Done != *p.Done {
+				kind := "undone"
+				if *p.Done {
+					kind = "done"
+				}
+				it.Log = append(it.Log, state.ItemLog{At: a.now().UTC(), By: u.ID, ByName: u.Name, Kind: kind})
+			}
 			it.Done = *p.Done
 			if it.Done {
 				now := a.now().UTC()
@@ -1050,6 +1058,20 @@ func (a *App) ViewFor(uid int64) (View, error) {
 		Rev: st.Rev, Me: *me, Items: st.Items, Categories: st.Categories,
 		Completions: st.Completions, Events: st.Events, Cards: []state.Card{}, Members: []MemberView{},
 	}
+	// Личные напоминания о делах каждый видит только свои.
+	v.Items = make([]state.Item, len(st.Items))
+	copy(v.Items, st.Items)
+	for i := range v.Items {
+		if rs := v.Items[i].Reminders; rs != nil {
+			var mine []state.ItemReminder
+			for _, r := range rs {
+				if r.User == me.ID {
+					mine = append(mine, r)
+				}
+			}
+			v.Items[i].Reminders = mine
+		}
+	}
 	if me.Kid {
 		// Детям — без журнала, а подаренные желания выглядят как ещё не подаренные (сюрприз).
 		v.Categories = map[string][]string{}
@@ -1058,8 +1080,6 @@ func (a *App) ViewFor(uid int64) (View, error) {
 				v.Categories[k] = c
 			}
 		}
-		v.Items = make([]state.Item, len(st.Items))
-		copy(v.Items, st.Items)
 		for i := range v.Items {
 			if v.Items[i].List == state.ListWish && v.Items[i].Done {
 				v.Items[i].Done, v.Items[i].DoneAt = false, nil

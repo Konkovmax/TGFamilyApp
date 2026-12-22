@@ -88,6 +88,40 @@ type Item struct {
 	Always    bool       `json:"always,omitempty"`   // детское дело, которое после выполнения остаётся в списке
 	Owner     int64      `json:"owner,omitempty"`    // желание: чьё (ID ребёнка)
 	Priority  int        `json:"priority,omitempty"` // желание: 1 — очень хочет, 2 — хочет, 3 — когда-нибудь
+
+	// Только для дел (ListTodo): статус, история и личные напоминания.
+	Status     string         `json:"status,omitempty"`      // "" | nocount | due | remind
+	StatusDate string         `json:"status_date,omitempty"` // "2006-01-02" — для due и remind
+	StatusWho  int64          `json:"status_who,omitempty"`  // nocount: на кого не рассчитывать
+	StatusAt   *time.Time     `json:"status_at,omitempty"`   // когда поставили статус
+	Log        []ItemLog      `json:"log,omitempty"`         // история изменений — показывается как комментарии
+	Reminders  []ItemReminder `json:"reminders,omitempty"`   // личные доп. напоминания (каждый видит только свои)
+}
+
+// Статусы дел.
+const (
+	StatusNoCount = "nocount" // не рассчитывай на такого-то: сделает другой
+	StatusDue     = "due"     // сделаю до даты
+	StatusRemind  = "remind"  // напомнить в дату
+)
+
+// ItemLog — строка истории дела. Kind: status (поставили или сняли статус), done, undone.
+type ItemLog struct {
+	At      time.Time `json:"at"`
+	By      int64     `json:"by"`
+	ByName  string    `json:"by_name"`
+	Kind    string    `json:"kind"`
+	Status  string    `json:"status,omitempty"`
+	Date    string    `json:"date,omitempty"`
+	Who     int64     `json:"who,omitempty"`
+	WhoName string    `json:"who_name,omitempty"`
+}
+
+// ItemReminder — личное напоминание о деле: придёт только User.
+type ItemReminder struct {
+	ID   int64     `json:"id"`
+	User int64     `json:"user"`
+	At   time.Time `json:"at"`
 }
 
 // Entry — запись в журнале: что случилось и когда. Тема необязательна.

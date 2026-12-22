@@ -51,6 +51,9 @@ func (s *Server) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("DELETE /api/cards/{id}", s.user(true, s.deleteCard))
 	mux.HandleFunc("POST /api/journal", s.user(true, s.addEntry))
 	mux.HandleFunc("POST /api/me/collapse", s.user(true, s.collapse))
+	mux.HandleFunc("PUT /api/items/{id}/status", s.user(true, s.todoStatus))
+	mux.HandleFunc("POST /api/items/{id}/reminders", s.user(true, s.addTodoReminder))
+	mux.HandleFunc("DELETE /api/items/{id}/reminders/{rid}", s.user(true, s.deleteTodoReminder))
 	mux.HandleFunc("POST /api/admin/backup", s.user(true, s.backup))
 	mux.HandleFunc("POST /api/journal/{id}/append", s.user(true, s.appendEntry))
 	mux.HandleFunc("PUT /api/journal/{id}/tags", s.user(true, s.entryTags))
@@ -246,6 +249,37 @@ func (s *Server) deleteEvent(w http.ResponseWriter, r *http.Request, u ctxUser) 
 	if id, ok := pathID(w, r); ok {
 		s.done(w, u, s.App.DeleteEvent(id))
 	}
+}
+
+// ---------- Дела: статусы и личные напоминания ----------
+
+func (s *Server) todoStatus(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body app.StatusReq
+	if id, ok := pathID(w, r); ok && readJSON(w, r, &body) {
+		s.done(w, u, s.App.SetTodoStatus(u.member, id, body))
+	}
+}
+
+func (s *Server) addTodoReminder(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	var body struct {
+		At string `json:"at"`
+	}
+	if id, ok := pathID(w, r); ok && readJSON(w, r, &body) {
+		s.done(w, u, s.App.AddTodoReminder(u.member, id, body.At))
+	}
+}
+
+func (s *Server) deleteTodoReminder(w http.ResponseWriter, r *http.Request, u ctxUser) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	rid, err := strconv.ParseInt(r.PathValue("rid"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	s.done(w, u, s.App.DeleteTodoReminder(u.member, id, rid))
 }
 
 // ---------- Свёрнутые категории и резервная копия ----------

@@ -715,3 +715,126 @@ func TestJournalAppendAndTags(t *testing.T) {
 		t.Fatalf("записи не должны пропадать: %d", n)
 	}
 }
+
+func TestTodoStatusesAndNotices(t *testing.T) {
+	a, ft, now := setup(t)
+	ctx := context.Background()
+	kid := approveKid(t, a, ctx)
+	a.HandleUpdate(ctx, msgUpdate(adminID, "Макс", "/start"))
+	a.RequestAccess(ctx, auth.User{ID: wifeID, FirstName: "Анна"}, true)
+	a.Decide(ctx, adminID, wifeID, true, false)
+	a.HandleUpdate(ctx, msgUpdate(wifeID, "Анна", "/start"))
+	a.HandleUpdate(ctx, msgUpdate(kidID, "Миша", "/start"))
+	admin, wife := *a.Member(adminID), *a.Member(wifeID)
+	ids, _ := a.AddItems(ctx, admin, AddReq{List: state.ListTodo, Texts: []string{"починить кран"}})
+	id := ids[0]
+	loc := now.Location()
+	day := func(d int) string { return now.AddDate(0, 0, d).In(loc).Format("2006-01-02") }
+
+	// «Не рассчитывай» — про выбранного взрослого, а не про того, кто поставил.
+	if err := a.SetTodoStatus(admin, id, StatusReq{Status: state.StatusNoCount, Who: wifeID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetTodoStatus(admin, id, StatusReq{Status: state.StatusNoCount, Who: kidID}); err == nil {
+		t.Fatal("«не рассчитывай» на ребёнка")
+	}
+	if err := a.SetTodoStatus(kid, id, StatusReq{}); err == nil {
+		t.Fatal("ребёнок поменял статус дела")
+	}
+	if err := a.SetTodoStatus(admin, id, StatusReq{Status: state.StatusDue}); err == nil {
+		t.Fatal("«сделаю до» без даты")
+	}
+	// Повтор того же статуса в историю не пишется.
+	a.SetTodoStatus(admin, id, StatusReq{Status: state.StatusNoCount, Who: wifeID})
+	a.SetTodoStatus(wife, id, StatusReq{Status: state.StatusDue, Date: day(1)})
+	a.SetTodoStatus(wife, id, StatusReq{Status: state.StatusDue, Date: day(2)})
+	it := *a.store.Snapshot().Item(id)
+	if it.Status != state.StatusDue || it.StatusDate != day(2) || it.StatusWho != 0 || len(it.Log) != 3 ||
+		it.Log[0].WhoName != "Анна" || it.Log[0].ByName != "Макс" || it.Log[2].Date != day(2) {
+		t.Fatalf("статус и история: %+v", it)
+	}
+
+	// Личное напоминание: только своё, в будущем.
+	if err := a.AddTodoReminder(admin, id, now.Add(-time.Hour).In(loc).Format("2006-01-02T15:04")); err == nil {
+		t.Fatal("напоминание в прошлом")
+	}
+	remAt := now.Add(3 * time.Hour).In(loc)
+	if err := a.AddTodoReminder(admin, id, remAt.Format("2006-01-02T15:04")); err != nil {
+		t.Fatal(err)
+	}
+	va, _ := a.ViewFor(adminID)
+	vw, _ := a.ViewFor(wifeID)
+	find := func(v View) state.Item {
+		for _, x := range v.Items {
+			if x.ID == id {
+				return x
+			}
+		}
+		return state.Item{}
+	}
+	if len(find(va).Reminders) != 1 || len(find(vw).Reminders) != 0 {
+		t.Fatal("личные напоминания должен видеть только их хозяин")
+	}
+	rid := find(va).Reminders[0].ID
+	if err := a.DeleteTodoReminder(wife, id, rid); err == nil {
+		t.Fatal("чужое напоминание удалено")
+	}
+
+	// Личное напоминание приходит только хозяину и потом исчезает.
+	ft.reset()
+	*now = remAt.Add(time.Minute)
+	a.checkTodoNotices(ctx)
+	msgs := ft.sent("sendMessage")
+	if len(msgs) != 1 || msgs[0].Params["chat_id"].(float64) != adminID || !strings.Contains(msgs[0].Params["text"].(string), "напомнить") {
+		t.Fatalf("личное напоминание: %+v", msgs)
+	}
+	if a.store.Snapshot().Item(id).Reminders != nil {
+		t.Fatal("сработавшее напоминание должно исчезнуть")
+	}
+
+	// В дату статуса — всем взрослым (не ребёнку) в 12:00, один раз.
+	ft.reset()
+	d2 := now.AddDate(0, 0, 2).In(loc)
+	*now = time.Date(d2.Year(), d2.Month(), d2.Day(), 11, 59, 0, 0, loc)
+	a.checkTodoNotices(ctx)
+	if n := len(ft.sent("sendMessage")); n != 0 {
+		t.Fatalf("до 12:00 рано: %d", n)
+	}
+	*now = time.Date(d2.Year(), d2.Month(), d2.Day(), 12, 0, 30, 0, loc)
+	a.checkTodoNotices(ctx)
+	a.checkTodoNotices(ctx)
+	msgs = ft.sent("sendMessage")
+	to := map[float64]bool{}
+	for _, m := range msgs {
+		to[m.Params["chat_id"].(float64)] = true
+		if !strings.Contains(m.Params["text"].(string), "Сегодня срок") || !strings.Contains(m.Params["text"].(string), "менялся 3 раз") {
+			t.Fatalf("текст: %s", m.Params["text"])
+		}
+	}
+	if len(msgs) != 2 || !to[adminID] || !to[wifeID] || to[kidID] {
+		t.Fatalf("уведомление в дату — всем взрослым один раз: %+v", msgs)
+	}
+
+	// Статус «напомнить сегодня», поставленный уже после 12:00, — без уведомления; сделанное — тоже.
+	ft.reset()
+	a.SetTodoStatus(admin, id, StatusReq{Status: state.StatusRemind, Date: d2.Format("2006-01-02")})
+	a.checkTodoNotices(ctx)
+	if n := len(ft.sent("sendMessage")); n != 0 {
+		t.Fatalf("статус после 12:00 — без уведомления: %d", n)
+	}
+	done := true
+	a.UpdateItem(ctx, wife, id, ItemPatch{Done: &done})
+	if l := a.store.Snapshot().Item(id).Log; l[len(l)-1].Kind != "done" || l[len(l)-1].ByName != "Анна" {
+		t.Fatalf("в истории нет «сделано»: %+v", l)
+	}
+	// Снять статус.
+	a.SetTodoStatus(admin, id, StatusReq{})
+	if it := a.store.Snapshot().Item(id); it.Status != "" || it.StatusAt != nil {
+		t.Fatalf("статус не снят: %+v", it)
+	}
+	// Статусы — только у дел.
+	sid, _ := a.AddItems(ctx, admin, AddReq{List: state.ListShop, Texts: []string{"хлеб"}})
+	if err := a.SetTodoStatus(admin, sid[0], StatusReq{Status: state.StatusRemind, Date: day(1)}); err == nil {
+		t.Fatal("статус у покупки")
+	}
+}

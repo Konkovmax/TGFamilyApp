@@ -76,6 +76,20 @@
   .txt { word-break: break-word; }
   .ru { color: var(--btn); font-size: 14.5px; margin-top: 1px; }
   .meta { font-size: 12px; color: var(--hint); margin-top: 1px; }
+  /* Статус дела */
+  .sbadge { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 8px; margin: 2px 4px 0 0; background: var(--bg); color: var(--text); cursor: pointer; }
+  .sbadge.s-nocount { background: rgba(142,142,147,0.18); }
+  .sbadge.s-due { background: rgba(47,128,237,0.14); color: #2f80ed; }
+  .sbadge.s-due.today { background: rgba(224,123,0,0.16); color: #e07b00; }
+  .sbadge.s-due.over { background: rgba(229,68,109,0.16); color: #e5446d; font-weight: 600; }
+  .sbadge.s-remind { background: rgba(162,75,214,0.14); color: #a24bd6; }
+  .item.done .sbadge { opacity: 0.6; }
+  .hist { padding: 4px 14px 10px; }
+  .hrow { padding: 8px 0; position: relative; font-size: 14.5px; }
+  .hrow + .hrow::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--sep); }
+  .hrow .w { color: var(--hint); font-size: 12px; }
+  .remrow { display: flex; align-items: center; gap: 8px; padding: 8px 4px 8px 14px; }
+  .remrow .t { flex: 1; }
   .pend { font-size: 11px; color: var(--hint); }
   .done .txt { color: var(--hint); text-decoration: line-through; }
   .handle { flex: none; width: 40px; align-self: stretch; display: grid; place-items: center; color: var(--hint); font-size: 18px; letter-spacing: -3px; cursor: grab; touch-action: none; }
@@ -357,6 +371,7 @@
         <button class="addbtn" type="submit" aria-label="Добавить">+</button>
       </form>
     </div>
+    <p class="hint">Удерживай дело — статус («не рассчитывай», «сделаю до», «напомнить»), свои напоминания и история.</p>
     <div class="area" id="area-todo"></div>
   </section>
 
@@ -439,6 +454,7 @@
 
   <nav class="nav" id="nav">
     <button type="button" data-tab="shop" class="on"><span class="e">🛒</span>Покупки</button>
+    <button type="button" data-tab="todo"><span class="e">✅</span>Дела</button>
     <button type="button" data-tab="events"><span class="e">📅</span>События</button>
     <button type="button" data-tab="kids"><span class="e">⭐</span>Дети</button>
     <button type="button" data-tab="more" id="navMore"><span class="e">☰</span><span class="l">Ещё</span></button>
@@ -476,7 +492,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LISTS = { shop: 'Покупки', todo: 'Дела', journal: 'Журнал' };
   const TITLES = { shop: 'Покупки', todo: 'Дела', kids: 'Дети', events: 'События', words: 'Слова', journal: 'Журнал' };
-  const MORE = { todo: '✅', journal: '📓', words: '🔤' }; // разделы из меню «Ещё»
+  const MORE = { journal: '📓', words: '🔤' }; // разделы из меню «Ещё»
   const PRIO = { 1: ['🔥', 'Очень хочет', '#e5446d'], 2: ['😊', 'Хочет', '#e07b00'], 3: ['💭', 'Когда-нибудь', '#8e8e93'] };
 
   let toastTimer;
@@ -680,6 +696,7 @@
     const who = it.added_by !== V.me.id && it.added_name ? esc(it.added_name) : '';
     let meta = who;
     if (it.list === 'kids') meta = (it.always ? '∞ повторяется' : '') + (who ? (it.always ? ' · ' : '') + who : '');
+    if (it.list === 'todo') meta = todoMeta(it) + who;
     let html = '<div class="item' + (it.done ? ' done' : '') + (isNew('i' + it.id) ? ' appear' : '') + '" data-id="' + it.id + '" data-order="' + it.order + '">';
     if (it.list === 'kids' && !it.done) html += '<button class="do" type="button" data-act="complete" data-id="' + it.id + '" aria-label="Сделано">✓</button>';
     else html += '<button class="check" type="button" data-act="toggle" data-id="' + it.id + '" aria-label="Отметить">' + (it.done ? '✓' : '') + '</button>';
@@ -1128,9 +1145,14 @@
   function itemMenu(id) {
     const it = item(id);
     if (!it) return;
-    menu(it.text, [{ id: 'edit', type: 'default', text: 'Изменить' }, { id: 'del', type: 'destructive', text: 'Удалить' }], (act) => {
+    // В окне Telegram помещаются 3 кнопки с «Отмена», поэтому у дел «Удалить» — внутри «Изменить».
+    const opts = it.list === 'todo'
+      ? [{ id: 'status', type: 'default', text: 'Статус и история' }, { id: 'edit', type: 'default', text: 'Изменить' }]
+      : [{ id: 'edit', type: 'default', text: 'Изменить' }, { id: 'del', type: 'destructive', text: 'Удалить' }];
+    menu(it.text, opts, (act) => {
       if (act === 'del') change(() => { V.items = V.items.filter((i) => i.id !== id); }, () => api('DELETE', '/api/items/' + id));
       if (act === 'edit') editItemSheet(it);
+      if (act === 'status') todoSheet(id);
     });
   }
 
@@ -1203,6 +1225,9 @@
     const say = t.closest('[data-say]');
     if (say) { speak(say.dataset.say); return; }
 
+    const sb = t.closest('[data-act="todoSheet"]'); // значок статуса внутри текста дела
+    if (sb) { todoSheet(+sb.dataset.id); return; }
+
     const rev = t.closest('[data-act="reveal"]');
     if (rev) {
       e.stopPropagation();
@@ -1272,6 +1297,9 @@
         case 'entry':
           entrySheet(id);
           return;
+        case 'todoSheet':
+          todoSheet(id);
+          return;
         case 'delCard':
           change(() => { V.cards = V.cards.filter((c) => c.id !== id); }, () => api('DELETE', '/api/cards/' + id));
           return;
@@ -1334,15 +1362,117 @@
 
   // Меню «Ещё»: Дела, Журнал (взрослым), Слова, Настройки.
   function moreMenu() {
-    const todo = V.items.filter((i) => i.list === 'todo' && !i.done).length;
     const due = V.cards.filter((c) => new Date(c.due) <= Date.now()).length;
     const jw = jCounts(V.journal || []).week;
     const row = (id, icon, name, desc, cnt) => '<button type="button" class="mrow' + (tab === id ? ' cur' : '') + '" data-goto="' + id + '"><span class="e">' + icon + '</span><span class="t"><b>' + name + '</b><br><span class="small">' + desc + '</span></span>' + (cnt ? '<span class="cnt">' + cnt + '</span>' : '') + '</button>';
-    let html = '<div class="card">' + row('todo', '✅', 'Дела', 'общий список дел с категориями', todo);
+    let html = '<div class="card">';
     if (!V.me.kid) html += row('journal', '📓', 'Журнал', 'записи с датой и статистика · только взрослые', jw ? jw + ' за нед.' : '');
     html += row('words', '🔤', 'Слова', 'повторение английских слов', due ? due + ' повторить' : '') + '</div>' +
       '<div class="card" style="margin-top:10px">' + row('settings', '⚙️', 'Настройки', 'семья, категории, быстрый доступ', '') + '</div>';
     openSheet('Ещё', html);
+  }
+
+  // ---------- Дела: статус, личные напоминания, история ----------
+  const ddmm = (ds) => { const p = String(ds).split('-'); return p[2] + '.' + p[1]; };
+  const todayStr = () => ymd(new Date());
+  const adultsList = () => V.members.filter((m) => m.status === 'approved' && !m.kid);
+  const nameOf = (id) => { const m = V.members.find((x) => x.id === id); return m ? m.name : '?'; };
+  function statusLabel(st, date, whoName) {
+    if (st === 'nocount') return '🚫 не рассчитывай на ' + whoName;
+    if (st === 'due') return '📅 сделаю до ' + ddmm(date);
+    if (st === 'remind') return '🔔 напомнить ' + ddmm(date);
+    return '';
+  }
+  function todoMeta(it) {
+    let m = '';
+    if (it.status) {
+      let cls = 's-' + it.status, txt = statusLabel(it.status, it.status_date, nameOf(it.status_who));
+      if (it.status === 'due') {
+        const t = todayStr();
+        if (!it.done && it.status_date < t) { cls += ' over'; txt = '📅 срок был ' + ddmm(it.status_date); }
+        else if (!it.done && it.status_date === t) { cls += ' today'; txt = '📅 срок сегодня'; }
+        else txt = '📅 до ' + ddmm(it.status_date);
+      }
+      m += '<span class="sbadge ' + cls + '" data-act="todoSheet" data-id="' + it.id + '">' + esc(txt) + '</span>';
+    }
+    const changes = (it.log || []).filter((l) => l.kind === 'status').length;
+    if (changes > 1) m += '<span class="sbadge" data-act="todoSheet" data-id="' + it.id + '" title="Сколько раз менялся статус">↻ ' + changes + '</span>';
+    if ((it.reminders || []).length) m += '<span class="sbadge" data-act="todoSheet" data-id="' + it.id + '" title="Мои напоминания">⏰ ' + it.reminders.length + '</span>';
+    return m ? m + ' ' : '';
+  }
+  function logText(l) {
+    if (l.kind === 'done') return '✓ отметил(а) сделанным';
+    if (l.kind === 'undone') return '↩ вернул(а) в дела';
+    if (!l.status) return 'снял(а) статус';
+    return 'статус: ' + statusLabel(l.status, l.date, l.who_name || nameOf(l.who)).replace(/^\S+ /, '');
+  }
+  function todoSheet(id, keepSel) {
+    const it = item(id);
+    if (!it) { closeSheet(); return; }
+    const tomorrow = ymd(new Date(Date.now() + 86400000));
+    const sel = keepSel !== undefined ? keepSel : (it.status || ''); // выбранный в окне статус ('' — «Нет»)
+    let html = '<div class="card"><div class="field"><div>' + esc(it.text) + '</div>' + (it.text_ru && it.text_ru.toLowerCase() !== it.text.toLowerCase() ? '<div class="small">' + esc(it.text_ru) + '</div>' : '') + '</div></div>';
+    // Статус
+    html += '<div class="sec"><h2>Статус</h2></div><div class="card"><div class="seg wrap" id="tsSeg">' +
+      [['', 'Нет'], ['nocount', '🚫 Не рассчитывай'], ['due', '📅 Сделаю до'], ['remind', '🔔 Напомнить']]
+        .map((o) => '<button type="button" data-ts="' + o[0] + '" class="' + (sel === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>';
+    if (sel === 'nocount') {
+      const others = adultsList();
+      const cur = it.status === 'nocount' ? it.status_who : (others.find((m) => m.id !== V.me.id) || others[0] || {}).id;
+      html += '<div class="field"><label class="l">На кого не рассчитывать (сделает другой)</label><select id="tsWho">' +
+        others.map((m) => '<option value="' + m.id + '"' + (m.id === cur ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></div>';
+    } else if (sel === 'due' || sel === 'remind') {
+      const cur = it.status === sel ? it.status_date : tomorrow;
+      html += '<div class="field"><label class="l">' + (sel === 'due' ? 'Сделаю до' : 'Напомнить') + '</label><input type="date" id="tsDate" value="' + cur + '"></div>' +
+        '<div class="field small">В этот день в 12:00 всем взрослым придёт уведомление.</div>';
+    }
+    html += '<div class="field"><button class="linkbtn" id="tsSave" type="button">' + (sel ? 'Поставить статус' : (it.status ? 'Снять статус' : '')) + '</button></div></div>';
+    // Мои напоминания
+    const mine = (it.reminders || []).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const def = new Date(Date.now() + 86400000);
+    html += '<div class="sec"><h2>Мои напоминания</h2></div><div class="card">' +
+      mine.map((r) => { const d = new Date(r.at); return '<div class="remrow"><span class="t">⏰ ' + esc(dayLabel(d)) + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '</span><button class="del" type="button" data-rem="' + r.id + '" aria-label="Убрать">×</button></div>'; }).join('') +
+      '<div class="addrow2" style="padding:10px 14px"><input type="datetime-local" class="when" id="trAt" value="' + ymd(def) + 'T09:00"><button class="linkbtn" id="trAdd" type="button">+ Напомнить мне</button></div>' +
+      '<div class="field small">Придёт только тебе. Сделанное дело не напоминается.</div></div>';
+    // История — как комментарии
+    const log = it.log || [];
+    html += '<div class="sec"><h2>История' + (log.length ? ' · ' + log.length : '') + '</h2></div><div class="card"><div class="hist">' +
+      (log.length ? log.map((l) => { const d = new Date(l.at); return '<div class="hrow"><span class="w">' + esc(shortDate(l.at)) + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' · ' + esc(l.by_name || '') + '</span><br>' + esc(logText(l)) + '</div>'; }).join('')
+        : '<div class="hrow small">Пока изменений не было.</div>') + '</div></div>';
+    html += '<button class="bigbtn" id="tsEdit" type="button" style="background:var(--bg);color:var(--btn)">Изменить текст или категорию</button>';
+    openSheet('Дело', html);
+    const keepScroll = () => { const b = $('#sheetBody'); return b ? b.scrollTop : 0; };
+    $('#tsSeg').onclick = (e) => {
+      const b = e.target.closest('[data-ts]');
+      if (!b) return;
+      haptic('select');
+      const top = keepScroll();
+      todoSheet(id, b.dataset.ts);
+      $('#sheetBody').scrollTop = top;
+    };
+    const save = $('#tsSave');
+    if (!save.textContent) save.hidden = true;
+    save.onclick = () => {
+      const st = sel;
+      const body = { status: st };
+      if (st === 'nocount') body.who = +$('#tsWho').value;
+      if (st === 'due' || st === 'remind') {
+        body.date = $('#tsDate').value;
+        if (!body.date) { toast('Выбери дату'); return; }
+      }
+      haptic('impact', 'light');
+      change(null, () => api('PUT', '/api/items/' + id + '/status', body)).then(() => { if (!$('#sheetBg').hidden) todoSheet(id); });
+    };
+    $('#trAdd').onclick = () => {
+      const at = $('#trAt').value;
+      if (!at) { toast('Выбери дату и время'); return; }
+      change(null, () => api('POST', '/api/items/' + id + '/reminders', { at: at })).then(() => { if (!$('#sheetBg').hidden) todoSheet(id); });
+    };
+    $$('#sheetBody [data-rem]').forEach((b) => b.onclick = () => {
+      change(() => { it.reminders = (it.reminders || []).filter((r) => r.id !== +b.dataset.rem); }, () => api('DELETE', '/api/items/' + id + '/reminders/' + b.dataset.rem))
+        .then(() => { if (!$('#sheetBg').hidden) todoSheet(id); });
+    });
+    $('#tsEdit').onclick = () => editItemSheet(it);
   }
 
   // ---------- Журнал: дописки и теги старых записей ----------
